@@ -5,9 +5,13 @@ before 1.6.4 are in `AGENTS.md` ("Working notes: state") and the GitHub releases
 
 ## Unreleased
 
-* **Dense layers:** with Crosscut 0.24.0 or newer, each step also puts a horizontal section through the
-  middle of the band (never over a section of your own; turning Show Dense Layers off gives Crosscut its
-  settings back) (#53).
+* **Layer density plot:** the axes are labeled on the plot itself, each with its range and unit (Height in
+  mm up the left, Density in % along the bottom). Selecting parts marks their layers: a white ring round
+  each of their dots and a faint bar for their own share of the layer.
+* **Dense layers:** the bands are shaded without an outline; Show Dense Layers moved to the top of the
+  Build Report, under Print-Quality Notes, and the ◀ ▶ arrows that stepped through the bands are gone.
+  With Crosscut 0.24.0 or newer, turning it on puts a horizontal section through the middle of the
+  densest band (never over a section of your own; turning it off gives Crosscut its settings back) (#53).
 
 ## 1.6.10 (2026-11-26)
 

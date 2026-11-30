@@ -82,7 +82,7 @@ def pixels(name, size=SIZE):
     return out
 
 
-PROFILE = 192
+PROFILE = 256
 
 
 def set_profile(pixels):

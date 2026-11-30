@@ -455,10 +455,14 @@ class BUCKETBUILDER_PT_report(_Base, Panel):
         layout = self.layout
         st = props.settings(context.scene)
         _big(layout, st, "report_density", "Evaluate Density")
-        if st.report_density:
-            layout.prop(st, "show_pq")
         if not st.report_density:
             return
+        # the two switches of what the report marks, together at the top (the owner, 2026-11-30)
+        col = layout.column(align=True)
+        col.prop(st, "show_pq")
+        sub = col.row()
+        sub.active = bool(ops.dense_bands(context.scene))
+        sub.prop(st, "show_dense")
         mon = monitor.get(context.scene)
         if not (st.detect_collisions or st.monitor_volume) or mon is None:
             col = layout.column(align=True)
@@ -496,32 +500,22 @@ class BUCKETBUILDER_PT_report(_Base, Panel):
             row = box.row(align=True)
             row.label(text="Layer Density", icon='GRAPH')
             row.operator("bucketbuilder.density_view", text="", icon='FULLSCREEN_ENTER', emboss=False)
-            draw_density_figure(box, res, value, 9.0)
-            bands = ops.dense_bands(context.scene)
-            if bands:
-                # the dense layers in the viewport, one band at a time (#53)
-                box.prop(st, "show_dense")
-                row = box.row(align=True)
-                row.operator("bucketbuilder.dense_band_step", text="\u25C0").direction = -1
-                row.label(text="Dense Band %d of %d" % (min(st.dense_band, len(bands) - 1) + 1, len(bands)))
-                row.operator("bucketbuilder.dense_band_step", text="\u25B6").direction = 1
+            draw_density_figure(box, res, value, 11.0)
 
 
 def draw_density_figure(layout, res, value, scale):
-    """The scatter, the build plate under it, its scale and legend, one line each (they must read in
+    """The scatter, its axes labeled on the picture, and its legend one line each (they must read in
     a narrow sidebar; the owner, 2026-11-23)."""
     row = layout.row()
     row.alignment = 'CENTER'
     row.template_icon(icon_value=value, scale=scale)
-    row = layout.row()
-    row.alignment = 'CENTER'
-    row.label(text="Build Plate")
+    # (the axes, their ranges and units are written on the picture: pack.plot)
     col = layout.column(align=True)
-    col.label(text="Across: 0 to %.1f %% of the layer" % (max(res.peak_layer, 0.05) * 108.0))
-    col.label(text="Up: %.0f mm" % res.height)
+    col.label(text="Bottom edge: the build plate")
     col.label(text="Orange: dense layers")
     col.label(text="Gray: sparse layers")
     col.label(text="Line: the mean")
+    col.label(text="White: the selected parts")
 
 
 # ---------------------------------------------------------------------------

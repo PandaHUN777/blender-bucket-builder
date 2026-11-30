@@ -217,10 +217,24 @@ def main():
     wait(mon, st)
     bands = bc.ops.dense_bands(scene())
     check(len(bands) >= 1 and bands[0][0] < 5.0, 'the floor of plates is a dense band', bands)
-    st.dense_band = 0
-    check(bpy.ops.bucketbuilder.dense_band_step(direction=1) == {'FINISHED'} and st.show_dense
-          and st.dense_band == (1 % len(bands)), 'stepping turns the highlight on and moves', (st.show_dense, st.dense_band))
-    # with Crosscut (a stand-in for its interface, 0.24.0): a section at the band's middle, given back after
+    # the plot (the owner, 2026-11-30): its axes are labeled on the picture, and selecting a part marks its layers
+    rep = mon.report
+    px = rep.pixels
+    check(px is not None and px.shape[0] == bc.icons.PROFILE and float(px[:16, 40:, 3].max()) > 0.5
+          and float(px[40:, :16, 3].max()) > 0.5, 'the axes carry their words, under and left of the plot')
+    for o in bpy.context.view_layer.objects:
+        o.select_set(False)
+    mon.tick(scene(), bpy.context.view_layer.depsgraph, bpy.context.view_layer, live=False, relaxed=True, pace=0.0)
+    before = rep.pixels.copy()
+    tall.select_set(True)
+    mon.tick(scene(), bpy.context.view_layer.depsgraph, bpy.context.view_layer, live=False, relaxed=True, pace=0.0)
+    check(rep.picked == frozenset({'Tall'}) and not np.array_equal(before, rep.pixels),
+          'selecting a part marks its layers in the plot')
+    tall.select_set(False)
+    mon.tick(scene(), bpy.context.view_layer.depsgraph, bpy.context.view_layer, live=False, relaxed=True, pace=0.0)
+    check(np.array_equal(before, rep.pixels), 'and unmarks them when it is deselected')
+    # with Crosscut (a stand-in for its interface, 0.24.0): Show Dense Layers puts a section through the
+    # middle of the densest band, and gives it back when turned off
     import types
     calls = []
     cc = types.ModuleType('crosscut_standin')
@@ -230,14 +244,11 @@ def main():
     cc.clear_section = lambda owner, scene=None: calls.append(('clear', owner)) or True
     bpy.app.driver_namespace['crosscut'] = cc
     try:
-        bpy.ops.bucketbuilder.dense_band_step(direction=0)
-        z0, z1 = bands[st.dense_band]
+        st.show_dense = True
+        z0, z1 = bands[0]
         st.show_dense = False
         check(calls == [('set', round((z0 + z1) / 2, 3), 'bucket_builder', False), ('clear', 'bucket_builder')],
-              'a Crosscut section through the band, never forced, and given back', calls)
-        cc.set_section = lambda *a, **k: False          # (the user's own section is showing)
-        r = bpy.ops.bucketbuilder.dense_band_step(direction=0)
-        check(r == {'FINISHED'}, 'a refusal leaves the band framed all the same', r)
+              'a Crosscut section through the densest band, never forced, and given back', calls)
     finally:
         del bpy.app.driver_namespace['crosscut']
     for o in plates + [tall]:

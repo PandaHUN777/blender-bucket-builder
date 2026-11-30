@@ -183,8 +183,10 @@ def _poke_redraw(self, context):
 
 
 def _dense_toggled(self, context):
-    if not self.show_dense:
-        from . import ops
+    from . import ops
+    if self.show_dense:
+        ops.crosscut_dense(self.id_data)
+    else:
         ops.crosscut_clear(self.id_data)
     _poke_redraw(self, context)
 
@@ -411,10 +413,9 @@ class BucketBuilderSettings(PropertyGroup):
         options={'SKIP_SAVE'})
     show_dense: BoolProperty(
         name="Show Dense Layers",
-        description="Mark the bands of dense layers (the orange dots of the layer density) in the viewport, "
-                    "and step through them",
+        description="Mark the bands of dense layers (the orange dots of the layer density) in the viewport. "
+                    "With Crosscut, also cut the build through the densest band",
         default=False, update=_dense_toggled)
-    dense_band: IntProperty(name="Dense Band", default=0, min=0, options={'SKIP_SAVE'})
     check_mesh: BoolProperty(
         name="Check Part Meshes",
         description="Name the parts whose mesh is not a closed solid: open edges, edges shared by more than "

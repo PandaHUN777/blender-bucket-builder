@@ -60,6 +60,7 @@ class BuildReport:
         self.last_ms = 0.0
         self.t_job = 0.0
         self.pixels = None            # the profile picture
+        self.picked = frozenset()     # names of the selected parts, marked in the picture
         self._ex = None
         self.workers = max(1, metrics.default_workers() - 1)
 
@@ -88,6 +89,23 @@ class BuildReport:
 
     def invalidate(self):
         self.dirty = True
+
+    def pick(self, names):
+        """The selection changed: draw the picture again with the selected parts' layers marked
+        (about 30 ms at 300 layers, once per change of selection). True if the picture changed."""
+        names = frozenset(names)
+        if names == self.picked:
+            return False
+        had = self.picked
+        self.picked = names
+        res = self.result
+        if res is None or self.pixels is None:
+            return False
+        known = {r.name for r in (res.parts or ())}
+        if not (names & known) and not (had & known):
+            return False                # (nothing in the picture changes)
+        self.pixels = plot.profile_pixels(res, selected=names)
+        return True
 
     # ------------------------------------------------------------ collecting
     @staticmethod
@@ -144,7 +162,7 @@ class BuildReport:
                 self.result_sig = sig
                 self.incomplete = self.job_incomplete
                 self.serial += 1
-                self.pixels = plot.profile_pixels(res)
+                self.pixels = plot.profile_pixels(res, selected=self.picked)
                 changed = True
             else:
                 self.dirty = True                # more to read, or the final pass

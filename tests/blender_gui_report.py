@@ -107,6 +107,8 @@ def step_move():
     mon = monitor.get(win().scene)
     before = (mon.report.result.height, mon.report.serial)
     bpy.data.objects['Cube'].location.z += 40.0
+    for o in bpy.context.view_layer.objects:      # (the selected part's layers are marked in the plot)
+        o.select_set(o.name == 'Cube')
     return 2.5
 
 

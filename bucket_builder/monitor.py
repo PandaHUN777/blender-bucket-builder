@@ -1421,6 +1421,15 @@ class Monitor:
             icons.set_profile(self.report.pixels)
             sync_rows(self)                       # (print-quality rows come and go with the result)
             changed = True
+        if st.report_density and not live:
+            try:
+                picked = [o.name for o in view_layer.objects.selected if o.type == 'MESH']
+            except Exception:                           # noqa: BLE001
+                picked = []
+            if self.report.pick(picked):
+                from . import icons
+                icons.set_profile(self.report.pixels)   # (the selected parts' layers, marked)
+                changed = True
         if self.world.version != self.seen_version:
             self.seen_version = self.world.version
             sync_rows(self)

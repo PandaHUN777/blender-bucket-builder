@@ -64,9 +64,87 @@ def dense_bands(rep, merge_mm=2.0):
     return out
 
 
-def profile_pixels(rep, size=192):
-    """(size, size, 4) float32, the first row at the bottom, or None if the
-    report has no profile.  The x scale is the peak layer (at least 5 %)."""
+# A small bitmap font for the axis labels (5 x 7 cells, g and y reach 2 rows below the line): the
+# picture is an icon, so its words are drawn into its pixels (the owner, 2026-11-30: labels with units
+# on the plot itself).
+_GLYPHS = {
+    '0': ".###. #...# #...# #...# #...# #...# .###.", '1': "..#.. .##.. ..#.. ..#.. ..#.. ..#.. .###.",
+    '2': ".###. #...# ....# ...#. ..#.. .#... #####", '3': "####. ....# ....# .###. ....# ....# ####.",
+    '4': "...#. ..##. .#.#. #..#. ##### ...#. ...#.", '5': "##### #.... ####. ....# ....# #...# .###.",
+    '6': "..##. .#... #.... ####. #...# #...# .###.", '7': "##### ....# ...#. ..#.. .#... .#... .#...",
+    '8': ".###. #...# #...# .###. #...# #...# .###.", '9': ".###. #...# #...# .#### ....# ...#. .##..",
+    '.': ". . . . . . #", ' ': "... ... ... ... ... ... ...",
+    '%': "##..# ##.#. ...#. ..#.. .#... .#.## #..##",
+    '(': "..# .#. #.. #.. #.. .#. ..#", ')': "#.. .#. ..# ..# ..# .#. #..",
+    'H': "#...# #...# #...# ##### #...# #...# #...#", 'D': "####. #...# #...# #...# #...# #...# ####.",
+    'e': "..... ..... .###. #...# ##### #.... .###.", 'i': "# . # # # # #",
+    'g': "..... ..... .#### #...# #...# .#### ....# ....# .###.",
+    'h': "#.... #.... #.##. ##..# #...# #...# #...#", 't': ".#.. .#.. #### .#.. .#.. .#.. ..##",
+    'm': "..... ..... ##.#. #.#.# #.#.# #.#.# #.#.#", 'n': "..... ..... #.##. ##..# #...# #...# #...#",
+    's': "..... ..... .#### #.... .###. ....# ####.",
+    'y': "..... ..... #...# #...# #...# .#### ....# ....# .###.",
+}
+_ROWS = 9                # 7 above the line, 2 below
+
+
+def _glyph(ch):
+    rows = _GLYPHS.get(ch, _GLYPHS[' ']).split()
+    g = np.array([[c == '#' for c in r] for r in rows], np.float32)
+    out = np.zeros((_ROWS, g.shape[1]), np.float32)
+    out[:g.shape[0]] = g
+    return out
+
+
+def text_mask(text, scale=2):
+    """The text as a (rows, cols) float mask, its first row at the top."""
+    cells = []
+    for i, ch in enumerate(text):
+        if i:
+            cells.append(np.zeros((_ROWS, 1), np.float32))
+        cells.append(_glyph(ch))
+    m = np.concatenate(cells, axis=1) if cells else np.zeros((_ROWS, 1), np.float32)
+    return np.kron(m, np.ones((scale, scale), np.float32))
+
+
+def _axis_line(length, left, middle, right, scale):
+    """One axis's words on a line of `length` pixels: the low end, the name with its unit centered,
+    the high end (a mask, first row at the top)."""
+    rows = _ROWS * scale
+    line = np.zeros((rows, length), np.float32)
+    for text, where in ((left, 'l'), (middle, 'c'), (right, 'r')):
+        m = text_mask(text, scale)[:, :length]
+        w = m.shape[1]
+        x = 0 if where == 'l' else length - w if where == 'r' else max(0, (length - w) // 2)
+        line[:, x:x + w] = np.maximum(line[:, x:x + w], m)
+    return line
+
+
+def _end(v):
+    return '%.0f' % v if v >= 9.95 else '%.1f' % v
+
+
+TEXT = (0.85, 0.85, 0.85)
+PICK = (1.0, 1.0, 1.0)   # the selected parts: their share of each layer, and a ring round its dot
+
+
+def selected_share(rep, names):
+    """Per layer band, the share of the layer the parts called `names` fill (None if none of them is
+    in the report)."""
+    if not names or rep is None or rep.layer_density is None or not rep.area:
+        return None
+    out = None
+    for r in getattr(rep, 'parts', None) or ():
+        if r.name in names and r.status != metrics.OUTSIDE and r.bounds is not None:
+            d = np.diff(r.bounds)
+            out = d if out is None else out + d
+    return None if out is None else out / (rep.area * rep.band)
+
+
+def profile_pixels(rep, size=256, selected=None, scale=2):
+    """(size, size, 4) float32, the first row at the bottom, or None if the report has no profile.
+    The x scale is the peak layer (at least 5 %). The axes are labeled along the left and bottom
+    edges, each with its range and unit. `selected`: names of parts whose layers are marked (a
+    ring round the dot) and whose own share of each layer is drawn as a faint bar."""
     if rep is None or rep.layer_density is None or rep.height <= 0:
         return None
     used = max(1, int(np.ceil(rep.height / rep.band - 1e-9)))
@@ -75,8 +153,9 @@ def profile_pixels(rep, size=192):
     xmax = max(float(d.max()), 0.05) * 1.08
     img = np.zeros((size, size, 4), np.float32)
     pad = 3
-    h = size - 2 * pad
-    w = size - 2 * pad
+    margin = _ROWS * scale + 3          # one line of text under the plot and one left of it
+    h = size - pad - margin
+    w = size - pad - margin
     canvas = np.zeros((h, w, 4), np.float32)
     _blend(canvas, np.ones((h, w), np.float32), BACK, 0.28)
     cols = np.arange(w)[None, :]
@@ -84,8 +163,16 @@ def profile_pixels(rep, size=192):
         _blend(canvas, (np.abs(cols - q * w) < 0.6) * np.ones((h, 1)), GRID, 0.25)
     if st is not None:
         _blend(canvas, (np.abs(cols - st['mean'] / xmax * w) < 0.6) * np.ones((h, 1)), LINE, 0.6)
-    # one dot per band, at its height and density
     yy, xx = np.mgrid[0:h, 0:w]
+    share = selected_share(rep, selected)
+    picked = np.zeros(used, bool)
+    if share is not None:
+        share = np.maximum(share[:used], 0.0)
+        picked = share > 1e-9
+        band_of_row = np.minimum((np.arange(h) + 0.5) / h * used, used - 1).astype(int)
+        bar = (xx < (share / xmax * w)[band_of_row][:, None]).astype(np.float32)
+        _blend(canvas, bar, PICK, 0.22)
+    # one dot per band, at its height and density
     r = 1.6 if used < h / 3 else 1.1
     ys = (np.arange(used) + 0.5) / used * h - 0.5
     xs = d / xmax * w
@@ -93,19 +180,33 @@ def profile_pixels(rep, size=192):
     if st is not None and st['std'] > 0:
         color[d > st['dense']] = DENSE
         color[(d < st['sparse']) & (np.arange(used) * rep.band >= getattr(rep, 'bottom', 0.0))] = SPARSE
-    for c in {tuple(v) for v in color.tolist()}:
-        sel = np.all(color == np.asarray(c, np.float32), axis=1)
+
+    def stamp(sel, f):
         mask = np.zeros((h, w), np.float32)
         for y, x in zip(ys[sel], xs[sel]):
-            y0, y1 = int(max(0, y - 3)), int(min(h, y + 4))
-            x0, x1 = int(max(0, x - 3)), int(min(w, x + 4))
-            dd = (yy[y0:y1, x0:x1] - y) ** 2 + (xx[y0:y1, x0:x1] - x) ** 2
-            mask[y0:y1, x0:x1] = np.maximum(mask[y0:y1, x0:x1], np.clip(r + 0.5 - np.sqrt(dd), 0.0, 1.0))
-        _blend(canvas, mask, c, 0.95)
+            y0, y1 = int(max(0, y - 5)), int(min(h, y + 6))
+            x0, x1 = int(max(0, x - 5)), int(min(w, x + 6))
+            dd = np.sqrt((yy[y0:y1, x0:x1] - y) ** 2 + (xx[y0:y1, x0:x1] - x) ** 2)
+            mask[y0:y1, x0:x1] = np.maximum(mask[y0:y1, x0:x1], f(dd))
+        return mask
+
+    for c in {tuple(v) for v in color.tolist()}:
+        sel = np.all(color == np.asarray(c, np.float32), axis=1)
+        _blend(canvas, stamp(sel, lambda dd: np.clip(r + 0.5 - dd, 0.0, 1.0)), c, 0.95)
+    if picked.any():
+        ring = r + 1.8
+        _blend(canvas, stamp(picked, lambda dd: np.clip(1.0 - np.abs(dd - ring), 0.0, 1.0)), PICK, 0.95)
     # floor line
     canvas[0, :, :3] = canvas[0, :, :3] * 0.4 + 0.6
     canvas[0, :, 3] = 1.0
-    img[pad:pad + h, pad:pad + w] = canvas
+    x0, y0 = margin, margin
+    img[y0:y0 + h, x0:x0 + w] = canvas
+    # the axes' words: under the plot left to right, left of it bottom to top
+    top = used * rep.band
+    under = _axis_line(w, '0', 'Density (%)', _end(xmax * 100.0), scale)[::-1]
+    _blend(img[1:1 + under.shape[0], x0:x0 + w], under, TEXT, 1.0)
+    side = np.rot90(_axis_line(h, '0', 'Height (mm)', _end(top), scale))[::-1]
+    _blend(img[y0:y0 + h, 1:1 + side.shape[1]], side, TEXT, 1.0)
     # premultiply by alpha, as Blender wants the pixels of an icon
     img[..., :3] *= img[..., 3:]
     return img

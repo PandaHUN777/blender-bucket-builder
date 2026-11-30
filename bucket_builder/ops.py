@@ -1200,43 +1200,29 @@ def crosscut_clear(scene):
             pass
 
 
-class BUCKETBUILDER_OT_dense_band_step(Operator):
-    """Go to the previous or next band of dense layers and frame it from the side"""
-    bl_idname = "bucketbuilder.dense_band_step"
-    bl_label = "Dense Band"
+def crosscut_dense(scene):
+    """With Crosscut, a horizontal section through the middle of the densest band of dense layers: the
+    packed cross-section where it is tightest (#53). Never over a section the user made: Crosscut
+    refuses, and that is the answer. True if a section is up."""
+    api = crosscut()
+    mon = monitor.get(scene)
+    bands = dense_bands(scene)
+    if api is None or mon is None or not bands:
+        return False
+    res = mon.report.result
+    lo, _hi = mon.volume_box(props.settings(scene))
+    k = mon.mm_per_unit
 
-    direction: IntProperty(default=1)
+    def peak(band):
+        i0 = int(max(0.0, (band[0] - lo[2]) * k / res.band))
+        i1 = max(i0 + 1, int(round((band[1] - lo[2]) * k / res.band)))
+        return float(np.max(res.layer_density[i0:i1]))
 
-    def execute(self, context):
-        bands = dense_bands(context.scene)
-        if not bands:
-            self.report({'INFO'}, "No dense layers")
-            return {'CANCELLED'}
-        st = props.settings(context.scene)
-        st.show_dense = True
-        st.dense_band = (st.dense_band + self.direction) % len(bands)
-        z0, z1 = bands[st.dense_band]
-        mon = monitor.get(context.scene)
-        lo, hi = mon.volume_box(st)
-        center = ((lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5, (z0 + z1) * 0.5)
-        frame(context, center, 0.6 * float(np.hypot(hi[0] - lo[0], hi[1] - lo[1])))
-        space = _view3d_space(context)
-        if space is not None and space.region_3d is not None:
-            # from the side, a little from above: the band reads as a slice of the build
-            space.region_3d.view_rotation = mathutils.Euler((math.radians(80.0), 0.0, math.radians(30.0))).to_quaternion()
-        # with Crosscut, a horizontal section through the middle of the band: the packed cross-section
-        # (never over a section the user made; Crosscut refuses, and that is the answer)
-        api = crosscut()
-        if api is not None:
-            try:
-                ok = api.set_section((z0 + z1) * 0.5, normal=(0.0, 0.0, 1.0), owner=CROSSCUT_OWNER,
-                                     scene=context.scene)
-            except Exception:                           # noqa: BLE001  (the band is framed all the same)
-                ok = True
-            if not ok:
-                self.report({'INFO'}, "Crosscut is showing your own section: turn it off to see the band cut")
-        monitor.tag_redraw_all()
-        return {'FINISHED'}
+    z0, z1 = max(bands, key=peak)
+    try:
+        return bool(api.set_section((z0 + z1) * 0.5, normal=(0.0, 0.0, 1.0), owner=CROSSCUT_OWNER, scene=scene))
+    except Exception:                                   # noqa: BLE001
+        return False
 
 
 class BUCKETBUILDER_OT_density_view(Operator):
@@ -1271,7 +1257,6 @@ class BUCKETBUILDER_OT_density_view(Operator):
 
 CLASSES = (
     BUCKETBUILDER_OT_density_view,
-    BUCKETBUILDER_OT_dense_band_step,
     BUCKETBUILDER_OT_fix_scale,
     BUCKETBUILDER_OT_move_inside,
     BUCKETBUILDER_OT_focus_problem,

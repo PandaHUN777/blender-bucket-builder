@@ -770,27 +770,25 @@ def _draw_volume(mon, st, p, shaders, viewport, ui, col_v, col_o, col_w, only=No
 
 
 def _draw_dense(mon, st, shaders, viewport, ui):
-    """The bands of dense layers as faint orange slabs across the volume, the current one stronger (#53)."""
+    """The bands of dense layers as faint orange slabs across the volume, no outline (#53; the owner,
+    2026-11-30: the shaded volume alone reads well)."""
     from gpu_extras.batch import batch_for_shader
     bands = _dense_cache(mon, st)
     if not bands:
         return
     lo, hi = mon.volume_box(st)
     flat = shaders['flat']
-    cur = min(st.dense_band, len(bands) - 1)
     gpu.state.depth_test_set('LESS_EQUAL')
+    faces = [(0, 1, 2), (0, 2, 3), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5),
+             (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7)]
+    x0, y0, x1, y1 = lo[0], lo[1], hi[0], hi[1]
+    v, idx = [], []
     for i, (z0, z1) in enumerate(bands):
-        x0, y0, x1, y1 = lo[0], lo[1], hi[0], hi[1]
-        v = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0), (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]
-        faces = [(0, 1, 2), (0, 2, 3), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5),
-                 (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7)]
-        edges = [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4)]
-        a = 0.16 if i == cur else 0.06
-        flat.bind()
-        flat.uniform_float("color", (1.0, 0.55, 0.1, a))
-        batch_for_shader(flat, 'TRIS', {"pos": v}, indices=faces).draw(flat)
-        _draw_lines(shaders, batch_for_shader(shaders['line'], 'LINES', {"pos": v}, indices=edges),
-                    (1.0, 0.55, 0.1, 0.9 if i == cur else 0.4), (2.0 if i == cur else 1.0) * ui, viewport, xray=True)
+        v += [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0), (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]
+        idx += [(a + 8 * i, b + 8 * i, c + 8 * i) for a, b, c in faces]
+    flat.bind()
+    flat.uniform_float("color", (1.0, 0.55, 0.1, 0.12))
+    batch_for_shader(flat, 'TRIS', {"pos": v}, indices=idx).draw(flat)
 
 
 def _dense_cache(mon, st):

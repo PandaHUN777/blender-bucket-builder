@@ -31,7 +31,7 @@ Little things the maintainer asked for or caught, what the status page shows. Co
 
 | Bugs found | UI tweaks | New features | Direction | Total |
 |---|---|---|---|---|
-| 20 | 29 | 36 | 50 | 135 |
+| 20 | 33 | 37 | 50 | 140 |
 
 ## Sessions
 
@@ -58,6 +58,12 @@ line counts once, in the session it came up in.
 What the owner decided, corrected, taught, tested or changed in scope that
 the work would not have done on its own, newest first. `docs/TALLY.md` has
 the detail.
+
+- 2026-11-30 [ui]: label the layer density plot's X and Y axes, with units, on the plot.
+- 2026-11-30 [feature]: mark the plot's points that belong to the selected parts, if it costs nothing noticeable.
+- 2026-11-30 [ui]: no outlines on the dense bands in the viewport; the shaded volume is good as is.
+- 2026-11-30 [ui]: Show Dense Layers at the top of the Build Report, next to Print-Quality Notes.
+- 2026-11-30 [ui]: drop the ◀ ▶ arrows that stepped through the dense bands.
 
 - 2026-11-11 [direction]: "Thorough" should more or less guarantee the best build without restarting it again and again; Overnight runs until stopped.
 - 2026-11-11 [direction]: test the compiled-code assumption for real (Windows, Blender 5.2) before production plans; use a GPU when there is one, the laptop being the worst case.
