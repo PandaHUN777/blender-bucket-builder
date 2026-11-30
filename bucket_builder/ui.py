@@ -85,6 +85,8 @@ class BUCKETBUILDER_PT_main(_Base, Panel):
         layout = self.layout
         scene = context.scene
         mon = monitor.get(scene)
+        from . import buckets
+        buckets.draw_list(layout, context)      # (several buckets: which one is checked)
 
         # a sign, not a switch: the switches are in the two panels below.  It
         # is lit while something is being checked.
@@ -530,6 +532,8 @@ class BUCKETBUILDER_PT_pack(_Base, Panel):
     def draw(self, context):
         layout = self.layout
         st = props.settings(context.scene)
+        from . import buckets
+        buckets.draw_active(layout, st)         # (several buckets: the one that is packed)
         sel = [o for o in context.selected_objects if o.type == 'MESH']
         job = packing.JOB
         if job['running']:
@@ -814,7 +818,8 @@ class BUCKETBUILDER_PT_export(_Base, Panel):
 
     def draw(self, context):
         layout = self.layout
-        from . import export
+        from . import buckets, export
+        buckets.draw_active(layout, props.settings(context.scene))   # (the bucket that is written)
         warn = export.problems(context)
         if warn:
             # what would go wrong with this file, where it cannot be missed (#31: parts staged outside are

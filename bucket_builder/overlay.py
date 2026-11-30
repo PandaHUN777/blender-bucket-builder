@@ -791,6 +791,41 @@ def _draw_dense(mon, st, shaders, viewport, ui):
     batch_for_shader(flat, 'TRIS', {"pos": v}, indices=idx).draw(flat)
 
 
+def _draw_buckets(mon, st, shaders, viewport, ui, col_v, bias):
+    """The other buckets of the file: their volumes' outlines, faint (buckets.py)."""
+    from . import buckets
+    if not buckets.several(st):
+        return
+    from gpu_extras.batch import batch_for_shader
+    k = 1.0 / mon.mm_per_unit
+    segs = [_box_edges(lo * k, hi * k) for lo, hi in
+            (buckets.box_mm(st, i) for i in range(len(st.buckets)) if i != st.bucket_live)]
+    if not segs:
+        return
+    batch = batch_for_shader(shaders['line'], 'LINES', {"pos": np.concatenate(segs).reshape(-1, 3)})
+    _draw_lines(shaders, batch, (col_v[0], col_v[1], col_v[2], 0.22), 1.0 * ui, viewport, xray=False, bias=bias)
+
+
+def _draw_bucket_names(mon, st, persp_matrix, width, height, ui):
+    """Each bucket's name over its volume's front left top corner, the active one brighter."""
+    from . import buckets
+    if not buckets.several(st):
+        return
+    k = 1.0 / mon.mm_per_unit
+    M = np.array(persp_matrix)
+    for i, b in enumerate(st.buckets):
+        lo, hi = buckets.box_mm(st, i)
+        c = M @ np.array([lo[0] * k, lo[1] * k, hi[2] * k, 1.0])
+        if c[3] <= 1e-9:
+            continue
+        x = (c[0] / c[3] + 1.0) * 0.5 * width
+        y = (c[1] / c[3] + 1.0) * 0.5 * height
+        if not (-200 < x < width and -50 < y < height + 50):
+            continue
+        live = i == st.bucket_live
+        _text(x + 4 * ui, y + 6 * ui, b.name, 13 * ui, (1.0, 1.0, 1.0, 0.95) if live else (0.75, 0.75, 0.75, 0.6))
+
+
 def _dense_cache(mon, st):
     """ops.dense_bands for this monitor, worked out once per density result and volume."""
     from . import ops
@@ -853,6 +888,7 @@ def draw_scene(mon, st, p, persp_matrix, window_matrix, view_distance, viewport,
             # (always pulled a hair toward the viewer: over the snap wireframe, and over the floor grid and
             # axes it would z-fight with; #28)
             _draw_volume(mon, st, p, shaders, viewport, ui, col_v, col_o, col_w, only, bias)
+            _draw_buckets(mon, st, shaders, viewport, ui, col_v, bias)
             if getattr(st, 'show_dense', False):
                 _draw_dense(mon, st, shaders, viewport, ui)
 
@@ -1590,6 +1626,8 @@ def draw_hud(mon, st, p, persp_matrix, width, height, right, bottom, ui, only=No
     try:
         if st.show_overlay:
             _draw_markers(mon, st, p, shaders, ui, persp_matrix, width, height, only, srgb)
+        if props.volume_shown(st):
+            _draw_bucket_names(mon, st, persp_matrix, width, height, ui)
         if st.show_hud:
             _draw_badge(layout or badge_layout(mon.status(), p, ui), p, shaders, ui, right, bottom,
                         srgb)

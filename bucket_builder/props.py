@@ -242,6 +242,30 @@ class BucketBuilderIgnoredProblem(PropertyGroup):
     geo: StringProperty()
 
 
+def _bucket_renamed(self, context):
+    from . import buckets
+    buckets.renamed(self)
+
+
+def _bucket_picked(self, context):
+    from . import buckets
+    buckets.activate(self.id_data, self.bucket_index)
+
+
+class BucketBuilderBucket(PropertyGroup):
+    """One bucket of a file with several: its collection, and its printer and build volume while
+    another bucket is the active one (the active bucket's are the scene's own settings)"""
+    name: StringProperty(name="Name", description="The bucket's name (also its collection's)",
+                         update=_bucket_renamed)
+    # None for the first bucket: it holds every part that is in no other bucket's collection
+    collection: PointerProperty(type=bpy.types.Collection)
+    printer: StringProperty()
+    printer_last: StringProperty()
+    volume_size: FloatVectorProperty(size=3, default=DEFAULT_PROFILES[0][1])
+    volume_align: StringProperty(default='CORNER')
+    volume_offset: FloatVectorProperty(size=3)
+
+
 class BucketBuilderSettings(PropertyGroup):
     """Per-scene settings of the build monitor"""
 
@@ -526,6 +550,11 @@ class BucketBuilderSettings(PropertyGroup):
         description="Show the parts of the problem you go to on their own (local view)",
         default=False, options={'SKIP_SAVE'})
     ignored_problems: CollectionProperty(type=BucketBuilderIgnoredProblem)
+    # several buckets in one file (buckets.py): empty for a file with one bucket, as before
+    buckets: CollectionProperty(type=BucketBuilderBucket)
+    bucket_index: IntProperty(name="Bucket", description="The bucket that is checked, packed and exported",
+                              default=0, min=0, update=_bucket_picked)
+    bucket_live: IntProperty(default=0, options={'HIDDEN'})     # whose printer and volume the scene's settings are
 
 
 def _tab(source, name, description):
@@ -779,7 +808,7 @@ def current_printer_name(st):
     return st.printer or "Custom"
 
 
-CLASSES = (BucketBuilderProfile, BucketBuilderIgnoredProblem, BucketBuilderSettings,
+CLASSES = (BucketBuilderProfile, BucketBuilderIgnoredProblem, BucketBuilderBucket, BucketBuilderSettings,
            BucketBuilderRow, BucketBuilderPreferences)
 
 

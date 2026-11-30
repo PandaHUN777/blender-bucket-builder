@@ -884,11 +884,15 @@ class Monitor:
         left_out = set()
         w = self.world
         ignore_hidden = self.ignore_hidden
+        scope = getattr(self, 'scope', None)
         disabled = ignored = skipped = inside = 0
         vol = w.volume                # (scene units; None when the volume is not checked)
         for obj in view_layer.objects:
             if obj is None or obj.type != 'MESH' or obj.get("bucket_builder_helper"):
                 continue          # (the snap wireframe is not part of the build)
+            if scope is not None and (_uid(obj) in scope[1]) != (scope[0] == 'in'):
+                left_out.add(_uid(obj))
+                continue          # (a part of another bucket)
             if obj.bucket_builder_ignore:
                 ignored += 1
                 left_out.add(_uid(obj))
@@ -1368,6 +1372,8 @@ class Monitor:
         if self.params_dirty:
             self.apply_scope(st)
         if self.need_resync and not (live and now - self.last_resync < LIVE_RESYNC_SECONDS):
+            from . import buckets
+            self.scope = buckets.scope(scene)     # (several buckets: only the active one's parts)
             self.resync(depsgraph, view_layer)
         if self.params_dirty:
             self.apply_params(scene, st)
@@ -2034,6 +2040,11 @@ def _tick_scene(scene, view_layer):
         mon.need_resync = True
     relaxed = now - max(mon.last_hot, _pace['user']) > ACTIVE_SECONDS
     had_hot = bool(mon.hot)
+    try:
+        from . import buckets
+        buckets.tidy(scene)           # (a bucket whose collection was deleted leaves the list)
+    except Exception:                 # noqa: BLE001
+        pass
     if mon.prune:
         # (the one thing the timer writes to the scene: entries about parts
         # that are no longer in it, which would keep those parts in the file)

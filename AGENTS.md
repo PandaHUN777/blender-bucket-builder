@@ -42,6 +42,7 @@ Cursor and Gemini CLI read it directly.
     blender --background --python tests/blender_report_test.py   # Build Report
     blender --background --python tests/blender_pack_test.py     # the Pack operator
     blender --background --python tests/blender_export_test.py   # Export Print File, round trip
+    blender --background --python tests/blender_buckets_test.py  # several buckets: make, switch, export, delete
     blender --background --python tests/blender_gpu_test.py -- out   # overlay, off screen
     blender --background --python tests/blender_draw_order_test.py   # draw order shared with Crosscut (#28)
     SDL_VIDEO_FORCE_EGL=1 bash tests/gui_on_xvfb.sh blender out [blender_gui_test.py|blender_gui_undo.py|blender_gui_stress.py]
@@ -76,6 +77,7 @@ cannot be downloaded.
       ui.py, ops.py, props.py   sidebar, operators, settings and printer profiles
       arrange.py             Arrange tools (independent of the checker)
       report.py              Build Report
+      buckets.py             several buckets in one file (collections side by side)
     tests/                   engine tests, Blender tests, window tests, benchmarks
     benchmarks/private/      local-only; never committed (guarded by a test)
     docs/                    AUTOPACK.md (packer spec), PRINT_QUALITY.md (packing rules, sourced),
@@ -599,8 +601,7 @@ interface is `bpy.app.driver_namespace["crosscut"]`, API_VERSION >= 1, `owner="b
 `force`). Tested with a stand-in only (`tests/blender_report_test.py`); try it with Crosscut 0.24.0 in a
 window before releasing 1.6.11, then close #53.
 
-*Waiting on the owner:* mesh errors as a warning (now) or a failure; which bucket model to build
-(collections side by side recommended, DECISIONS "Several buckets in one file"); whether Netfabb trial
+*Waiting on the owner:* mesh errors as a warning (now) or a failure; whether Netfabb trial
 results may be published (kept out of the repo until he says so himself); a hands-on test of 1.6.4 -
 1.6.10.
 
@@ -612,6 +613,18 @@ editable labels #39 when he picks.
 *Testing notes:* window tests need Xvfb (installed 2026-11-26); `gui_on_xvfb.sh` forces X11. Tests whose
 scenes are open on purpose set `check_mesh = False`. Packing runs that need a slow first layout set
 `BB_BOXES=0`.
+
+**2026-11-30 (unreleased on main).** Several buckets (#55, `buckets.py`; design in DECISIONS "Several
+buckets, as built"): `Settings.buckets` / `bucket_index` / `bucket_live`, the scene's `volume_*` and
+`printer` always the active bucket's (`buckets.activate` swaps them), the first bucket = every part in no
+bucket's collection, `Monitor.scope` set before each resync, `buckets.members` in export and the packer,
+export shifted by `buckets.export_shift_mm`, switching on a click via the message bus
+(`LayerObjects.active`, resubscribed on load). Tests: `tests/blender_buckets_test.py`, the UI test draws
+three buckets, window `tests/blender_gui_buckets.py` (screenshots). Density plot: axes labeled in the
+pixels (`plot.text_mask`), the selected parts' layers marked (`BuildReport.pick`, from the monitor's tick);
+dense bands without outlines or arrows (`ops.crosscut_dense` on turning the switch on). Not tried yet:
+undo across a bucket switch in a window, a real click (the test sets the active object), many buckets
+with large builds (switching re-reads the parts).
 
 **Next (2026-11-11, the owner's notes):** issues #28 - #40: overlay
 drawing order, inside-out and non-manifold checks, hidden parts by

@@ -134,17 +134,19 @@ def candidates(context, selected_only, obstacles=False):
     only the selected parts are packed, every other visible part in the
     build volume stays where it is too (the selection is packed around the
     build that is there; parts parked beside the volume do not count)."""
-    objs = [o for o in (context.selected_objects if selected_only else context.scene.objects)
-            if o.type == 'MESH' and not o.bucket_builder_ignore and o.visible_get()]
+    from . import buckets
+    # (several buckets: the active one's parts only)
+    objs = buckets.members(context.scene, [o for o in (context.selected_objects if selected_only else context.scene.objects)
+                                           if o.type == 'MESH' and not o.bucket_builder_ignore and o.visible_get()])
     move = [o for o in objs if not o.bucket_builder_pack_lock]
-    locked = [o for o in context.scene.objects
-              if o.type == 'MESH' and o.bucket_builder_pack_lock and not o.bucket_builder_ignore]
+    locked = buckets.members(context.scene, [o for o in context.scene.objects
+                                             if o.type == 'MESH' and o.bucket_builder_pack_lock and not o.bucket_builder_ignore])
     if obstacles and selected_only:
         scene = context.scene
         k = mm_per_unit(scene, move or locked)
         vlo, vhi = volume_mm(scene, k)
         taken = {o.as_pointer() for o in move} | {o.as_pointer() for o in locked}
-        for o in scene.objects:
+        for o in buckets.members(scene, scene.objects):
             if o.type != 'MESH' or o.bucket_builder_ignore or not o.visible_get() or o.as_pointer() in taken:
                 continue
             mw = np.array(o.matrix_world, dtype=np.float64)

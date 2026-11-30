@@ -5,6 +5,13 @@ before 1.6.4 are in `AGENTS.md` ("Working notes: state") and the GitHub releases
 
 ## Unreleased
 
+* **Several buckets in one file (#55):** New Bucket and Duplicate Bucket at the top of the Bucket Builder
+  panel make a second bucket beside the first, as a collection with its own printer and build volume
+  (Duplicate copies the parts too). Once there are two, a list shows them; the highlighted bucket is the
+  one that is checked, reported, packed and exported, and clicking a part of another bucket makes that
+  one active. The other buckets show as faint outlines with their names. Export writes the active bucket
+  as if it sat where the first one does. Delete Bucket removes a bucket with its collection and parts (the
+  first bucket holds every part in no bucket's collection and stays). A file with one bucket is unchanged.
 * **Layer density plot:** the axes are labeled on the plot itself, each with its range and unit (Height in
   mm up the left, Density in % along the bottom). Selecting parts marks their layers: a white ring round
   each of their dots and a faint bar for their own share of the layer.

@@ -25,12 +25,14 @@ BB_NS = "urn:bucket-builder"
 
 def build_objects(context):
     """The parts of the build: the mesh objects the check looks at (shown,
-    not ignored, not the snap wireframe)."""
+    not ignored, not the snap wireframe), of the active bucket."""
+    from . import buckets
     from .arrange import is_helper
     vl = context.view_layer
-    return [o for o in vl.objects
-            if o is not None and o.type == 'MESH' and not is_helper(o) and not o.bucket_builder_ignore
-            and o.visible_get(view_layer=vl)]
+    return buckets.members(context.scene, [
+        o for o in vl.objects
+        if o is not None and o.type == 'MESH' and not is_helper(o) and not o.bucket_builder_ignore
+        and o.visible_get(view_layer=vl)])
 
 
 def metadata(context):
@@ -141,11 +143,48 @@ def write(context, path, **options):
     # millimeters a unit is, which for a scene modeled in mm is not what the unit setting says)
     from .packing import mm_per_unit
     add_on_mm = addon_mm_per_unit(context, api)
-    res = api.export_3mf(path, objects=objs, export_location='KEEP', global_scale=mm_per_unit(context.scene, objs) / add_on_mm,
-                         **options)
+    k = mm_per_unit(context.scene, objs)
+    with _shifted(context, objs, buckets_shift(context, k)):
+        res = api.export_3mf(path, objects=objs, export_location='KEEP', global_scale=k / add_on_mm, **options)
     if getattr(res, 'status', 'FINISHED') != 'FINISHED':
         raise RuntimeError('the 3MF add-on could not write the file')
     return getattr(res, 'num_written', len(objs))
+
+
+def buckets_shift(context, k):
+    """Scene units to take off the parts' places: a bucket beside the first one is written as if its
+    parts sat in the first bucket's volume (buckets.export_shift_mm)."""
+    from . import buckets
+    return buckets.export_shift_mm(props.settings(context.scene)) / k
+
+
+class _shifted:
+    """Moves the parts by -shift for the time of the export and puts them back exactly (only those
+    whose parent is not moved with them)."""
+
+    def __init__(self, context, objs, shift):
+        self.context, self.shift = context, shift
+        moving = set(objs)
+        self.objs = [o for o in objs if o.parent not in moving] if np.any(np.abs(shift) > 0) else []
+        self.saved = []
+
+    def __enter__(self):
+        for o in self.objs:
+            mw = o.matrix_world.copy()
+            self.saved.append((o, mw))
+            moved = mw.copy()
+            moved.translation = mw.translation - type(mw.translation)([float(v) for v in self.shift])
+            o.matrix_world = moved
+        if self.objs:
+            self.context.view_layer.update()
+        return self
+
+    def __exit__(self, *exc):
+        for o, mw in self.saved:
+            o.matrix_world = mw
+        if self.saved:
+            self.context.view_layer.update()
+        return False
 
 
 def install_addon():

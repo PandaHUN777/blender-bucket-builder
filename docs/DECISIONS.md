@@ -210,7 +210,7 @@ still open. The details are in `AGENTS.md` (Implementation notes).
   print file (Apply Modifiers, Precision, Thumbnail, Leave Out Names and
   Metadata) and passes them to the add-on's API.
 
-**Several buckets in one file (proposal, 2026-11-24; not decided, not built)**
+**Several buckets in one file (proposal 2026-11-24; the owner chose collections, "let's try it", 2026-11-30; built, see below)**
 
 The owner asked for buckets you can switch between, as in Netfabb where clicking a part in any bucket
 switches to that bucket. Three ways to hold them in Blender:
@@ -233,6 +233,45 @@ the scale mistake that scenes invite cannot happen. Scenes are the fallback if o
 many parts that one scene is too slow. The engine changes are small (a volume per bucket, one active
 at a time); the work is in the panel and in export (bucket-local coordinates). How the list is shown
 belongs to the PPP template.
+
+**Several buckets, as built (2026-11-30, `buckets.py`)**
+
+* **One bucket per collection, side by side.** New Bucket puts an empty collection's volume to the right
+  of the rightmost bucket (a quarter of its width apart, at least 50 mm), with the active bucket's
+  printer; Duplicate Bucket copies the active bucket's parts into one, at the same places in its volume
+  (meshes shared or copied as Blender's own Duplicate does, Preferences > Editing > Duplicate Data).
+* **The first bucket has no collection of its own**: it holds every part that is in no other bucket's
+  collection. So a file with one bucket is untouched (its list stays empty; nothing changes until a
+  second bucket is made) and nothing is moved between collections when one is. The price: it cannot be
+  deleted (it would mean deleting arbitrary scene objects). Deleting buckets down to the first empties
+  the list again. A bucket whose collection the user deletes leaves the list by itself (`tidy`, timer).
+* **The scene's settings are the active bucket's.** Printer, size, origin and offset stay where they
+  were (`Settings.volume_*`) and always describe the active bucket; the others keep theirs in
+  `Settings.buckets`, and switching swaps them (`activate`). That way the check, the report, the packer,
+  Arrange and export, which all read those settings, act on the active bucket without knowing about the
+  others. Clearances, checks and display settings stay shared per scene (Claude's choice: they are
+  process settings, not the bucket's; per-bucket clearances would be a later change).
+* **Only the active bucket is checked.** The monitor's pass over the scene leaves out other buckets'
+  parts (`buckets.scope`, as it leaves out ignored ones); switching re-reads the parts. The alternative,
+  one monitor per bucket so each keeps its verdict, was not taken: every monitor holds its own poses and
+  memory limit, which multiplies memory for large builds. Other buckets show as faint outlines with their
+  names.
+* **Clicking a part of another bucket makes it active**, through Blender's message bus on the active
+  object (`LayerObjects.active`), as Netfabb switches buckets. Choosing a bucket in the list does not
+  change the selection.
+* **Export writes the active bucket as if it sat in the first bucket's place**: the parts are moved by
+  the difference between the two volumes' lowest corners for the time of the export and put back
+  exactly (the 3MF add-on takes no offset). A printer then sees every bucket's file in the same place.
+* Not taken: scenes per bucket (units per scene, one bucket on screen) and view layers (settings shared
+  by all layers); the table above.
+
+**Dense layers without stepping (2026-11-30)**
+
+The owner asked for the ◀ ▶ arrows to go and for the bands' outlines to go. Crosscut's section, which the
+arrows set per band, now goes through the middle of the densest band when Show Dense Layers is turned
+on (Claude's choice, to keep #53's Crosscut link without the arrows). The plot's axes are written into
+its pixels with a small bitmap font (`pack/plot.py`): Blender draws an icon and can't put text over it,
+and the engine stays free of `blf`.
 
 **Free parts start from their smallest box when that box is clearly smaller (1.6.5, 2026-11-26)**
 
@@ -283,5 +322,5 @@ of 100 k vertices, once per process.
 | Sorting speed on a machine with 6 - 8 worker threads (estimated 2 - 4 s for 30 M triangles) | Estimate; not measured |
 | Disk cache of sorted meshes, fast / accurate switch, per-collection ignore | Offered; no decision |
 | The packer's weights, gaps and density limit | First guesses; to be corrected in case studies on real buckets |
-| Several buckets in one file: collections side by side (recommended), scenes or view layers | Proposed 2026-11-24; the owner picks |
+| Several buckets in one file: collections side by side | Built 2026-11-30 (the owner chose the recommendation) |
 | What was asked and what was assumed, item by item | `docs/TALLY.md` |

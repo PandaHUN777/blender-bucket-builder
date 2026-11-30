@@ -515,6 +515,14 @@ def main():
     p.sidebar_tab, p.packer_tab = "Bucket Monitor", "Bucket Packer"
     assert ui.BUCKETBUILDER_PT_pack.bl_category == "Bucket Packer" and ui.BUCKETBUILDER_PT_main.bl_category == "Bucket Monitor"
     draw_all(bpy.context, 'back in the sidebar')
+    # several buckets: the list at the top, the active bucket named in the packer and export panels
+    bpy.ops.bucketbuilder.bucket_add()
+    bpy.ops.bucketbuilder.bucket_add()
+    n0 = len(LOG)
+    draw_all(bpy.context, 'three buckets')
+    rows = [t for k, t in LOG[n0:] if k == 'row:BUCKETBUILDER_UL_buckets']
+    assert len(rows) == 3, rows
+    print('  bucket list rows:', rows)
     print('  panel location: Scene Properties, one tab, two tabs')
     print('UI TEST OK')
 

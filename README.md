@@ -16,6 +16,8 @@ checks a build live while you arrange it, reports on it, and can pack it for you
 - **Build Report.** Density, packed height and the density of every layer, also available from the
   command line for a 3MF or STL file, without Blender.
 - **Arrange.** Drop to the floor, minimize the box or height, tilt off axis, snap into the volume.
+- **Several buckets.** One file can hold several buckets side by side, each with its own printer;
+  clicking a part makes its bucket the one that is checked, packed and exported.
 - **Pack (experimental).** Packs parts into the volume, trading density against part quality.
 
 | | |
