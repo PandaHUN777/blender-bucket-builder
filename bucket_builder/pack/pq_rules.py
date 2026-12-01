@@ -18,6 +18,12 @@ RULES = (
      "faces count as facing each other within this of opposite", "assumed"),
     ('PQ-06', "Flat Face by a Wall", 'WALL_DEG', 10.0, "degrees",
      "a large flat face within this of parallel to a side wall", "practitioner, assumed"),
+    ('PQ-06', "Flat Face by a Wall", 'WALL_NEAR_MM', 10.0, "mm",
+     "... and facing that wall closer than this (the Problems list; the packer's soft goal "
+     "counts such faces anywhere)", "the owner, 2026-11-30 (number assumed)"),
+    ('PQ-06', "Flat Face by a Wall", 'WALL_MIN_AREA_MM2', 1000.0, "mm^2",
+     "a flat face by a wall counts from this area (about 32 x 32 mm)",
+     "the owner, 2026-11-30 (number assumed)"),
     ('PQ-07', "Flat Face Up", 'CAPILLARY_DEG', 1.0, "degrees",
      "a large flat face facing up within this of flat: the capillary (meniscus) defect", "practitioner"),
     ('PQ-09', "Shallow Face", 'STAIR_DEG', 10.0, "degrees",
@@ -34,6 +40,8 @@ WALL_DEG = _VALUES['WALL_DEG']
 CAPILLARY_DEG = _VALUES['CAPILLARY_DEG']
 STAIR_DEG = _VALUES['STAIR_DEG']
 MIN_AREA_MM2 = _VALUES['MIN_AREA_MM2']
+WALL_NEAR_MM = _VALUES['WALL_NEAR_MM']
+WALL_MIN_AREA_MM2 = _VALUES['WALL_MIN_AREA_MM2']
 
 WALL_COS = math.cos(math.radians(WALL_DEG))
 FACING_COS = -math.cos(math.radians(FACING_DEG))

@@ -263,7 +263,9 @@ def _warm(batch, vlo, vhi, workers, cache, faces):
     for name, m, M in batch:
         k = _face_key(m, M)
         if k not in faces and m.verts is not None:
-            f = quality.flat_faces(m.verts, m.tris, np.asarray(M, float)[:3, :3])
+            # (down to the wall rule's smaller area: the other rules skip what is under theirs)
+            f = quality.flat_faces(m.verts, m.tris, np.asarray(M, float)[:3, :3],
+                                   min(quality.MIN_AREA, quality.WALL_MIN_AREA))
             faces[k] = f if len(f) else None
     return out
 
@@ -278,9 +280,12 @@ def _final(parts, vlo, vhi, workers, cache, faces):
         if f is not None:
             placed.append((n, f, np.asarray(M, float)[:3, 3]))
     pairs = []
-    res.flat = quality.assess(placed, faces_out=pairs) if placed else (0, 0.0, 0, 0.0)
+    flat = quality.assess(placed, faces_out=pairs) if placed else (0, 0.0, 0, 0.0)
+    walls = [(n, j, f) for n, f, t in placed for j, _w, _d in quality.wall_faces(f, t, vlo, vhi)]
+    # (the report counts the faces by a wall that the Problems list names, not every face parallel to one)
+    res.flat = (flat[0], flat[1], len(walls), float(sum(f.area[j] for _n, j, f in walls)))
     res.top = quality.top_faces(placed) if placed else (0, 0.0)
-    res.pq = _issues(parts, placed, pairs)
+    res.pq = _issues(parts, placed, pairs, walls)
     return res
 
 
@@ -295,7 +300,7 @@ def _face_tris(m, M, f, j):
     return pts[j] + M[:3, 3].astype(np.float32)          # (posed when the faces were found; plus the place)
 
 
-def _issues(parts, placed, pairs):
+def _issues(parts, placed, pairs, walls=()):
     """The print-quality issues of the build for the Problems list and the viewport (#51): faces
     flat facing up (PQ-07), shallow faces (PQ-09), faces by a wall (PQ-06), facing pairs (PQ-05).
     Each a dict: rule, kind, a, b (part names), center (mm), radius (mm), tris (mm, float32)."""
@@ -306,8 +311,12 @@ def _issues(parts, placed, pairs):
     for n, f, _t in placed:
         name, m, M = parts[n]
         M = np.asarray(M, float)
-        for j, kind in enumerate(quality.classify(f)):
-            if not kind:
+        kinds = quality.classify(f)
+        for _n, j, _f in walls:
+            if _n == n:
+                kinds[j] = 'wall'                  # facing a wall it is close to (quality.wall_faces)
+        for j, kind in enumerate(kinds):
+            if not kind or (kind == 'wall' and not any(_n == n and _j == j for _n, _j, _f in walls)):
                 continue
             T = _face_tris(m, M, f, j) if budget > 0 else np.zeros((0, 3, 3), np.float32)
             budget -= len(T)

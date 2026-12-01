@@ -36,6 +36,8 @@ WALL_COS = pq_rules.WALL_COS
 FACING_COS = pq_rules.FACING_COS
 TOP_COS = pq_rules.CAPILLARY_COS       # (the owner: a face 1 degree off flat shows no meniscus)
 STAIR_COS = pq_rules.STAIR_COS         # ... and up to 10 degrees off it shows the layer steps
+WALL_NEAR = pq_rules.WALL_NEAR_MM      # a face by a wall counts when it faces the wall this close
+WALL_MIN_AREA = pq_rules.WALL_MIN_AREA_MM2
 
 
 class Faces:
@@ -111,9 +113,11 @@ def classify(f):
     """For each face of f: 'up' (capillary, PQ-07), 'shallow' (stair-stepping, PQ-09), 'wall'
     (PQ-06) or '' (fine), by its normal alone."""
     out = []
-    for n in f.n:
+    for n, area in zip(f.n, f.area):
         z = abs(n[2])
-        if n[2] > TOP_COS:
+        if area < MIN_AREA:
+            out.append('')                   # (found for the wall rule only: see wall_faces)
+        elif n[2] > TOP_COS:
             out.append('up')                 # (facing down and flat is fine: PQ-08)
         elif STAIR_COS < z <= TOP_COS:
             out.append('shallow')            # (up or down: the steps show on both)
@@ -145,6 +149,8 @@ def assess(placed, near=NEAR, pairs_out=None, faces_out=None):
     for pid, f, t in placed:
         t = np.asarray(t, float)
         for j in range(len(f)):
+            if f.area[j] < MIN_AREA:
+                continue
             rows.append((pid, f.n[j], f.d[j] + f.n[j] @ t, f.area[j], f.u[j], f.v[j],
                          f.box[j] + np.array([f.u[j] @ t, f.u[j] @ t, f.v[j] @ t, f.v[j] @ t]), j))
     if not rows:
@@ -184,11 +190,43 @@ def assess(placed, near=NEAR, pairs_out=None, faces_out=None):
     return pairs, a_pair, n_wall, a_wall
 
 
+def wall_faces(f, t, vlo, vhi, near=WALL_NEAR, min_area=WALL_MIN_AREA):
+    """The faces of f (placed with translation t) that stand by a side wall of the
+    volume (vlo, vhi) (PQ-06 in the Problems list, the owner's rule of 2026-11-30): within
+    WALL_DEG of parallel to the wall, facing it, at least `min_area`, and their center closer to
+    it than `near`. A face parallel to a wall far from it is no problem.
+    Returns [(face index, wall 0 - 3 for x low, y low, x high, y high, distance)]."""
+    out = []
+    if f is None or not len(f):
+        return out
+    t = np.asarray(t, float)
+    vlo = np.asarray(vlo, float)
+    vhi = np.asarray(vhi, float)
+    for j in range(len(f)):
+        if f.area[j] < min_area:
+            continue
+        n = f.n[j]
+        pts = f.pts[j] if j < len(getattr(f, 'pts', ())) else None
+        if pts is None or not len(pts):
+            continue
+        c = np.asarray(pts, float).reshape(-1, 3).mean(0) + t
+        for ax in (0, 1):
+            if n[ax] < -WALL_COS:
+                wall, d = ax, c[ax] - vlo[ax]
+            elif n[ax] > WALL_COS:
+                wall, d = ax + 2, vhi[ax] - c[ax]
+            else:
+                continue
+            if -near < d < near:
+                out.append((j, wall, float(d)))
+    return out
+
+
 def top_area(f):
     """Area of the faces of f that face up (PQ-07): (count, area)."""
     if f is None or not len(f):
         return 0, 0.0
-    up = f.n[:, 2] > TOP_COS
+    up = (f.n[:, 2] > TOP_COS) & (f.area >= MIN_AREA)
     return int(up.sum()), float(f.area[up].sum())
 
 

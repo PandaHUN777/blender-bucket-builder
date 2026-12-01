@@ -130,7 +130,11 @@ numbers as placeholders).
   that run parallel to a side wall.
 * **Cause**: not yet explained here.
 * **Detect**: large flat regions whose normal is within a few degrees of
-  the x or y axis.
+  the x or y axis. In the Problems list and the Build Report only a face that
+  faces a side wall closer than `WALL_NEAR_MM` counts, from `WALL_MIN_AREA_MM2`
+  (the owner, 2026-11-30: a face parallel to a wall far from it is no problem,
+  a smaller face right at the wall is). The packer's soft goal still
+  counts faces parallel to a wall anywhere.
 * **Avoid**: a soft goal: turn such parts about the vertical (45 degrees
   is the first thing tried).
 * **Source**: practitioner. **Numbers**: assumed (within 10 degrees).
@@ -336,6 +340,8 @@ Every print-quality number the add-on uses lives in one module, `bucket_builder/
 | PQ-05 | Flat Faces Close | `FACE_NEAR_MM` | 10 mm | large flat faces of two parts, facing each other, closer than this | practitioner, assumed |
 | PQ-05 | Flat Faces Close | `FACING_DEG` | 5 degrees | faces count as facing each other within this of opposite | assumed |
 | PQ-06 | Flat Face by a Wall | `WALL_DEG` | 10 degrees | a large flat face within this of parallel to a side wall | practitioner, assumed |
+| PQ-06 | Flat Face by a Wall | `WALL_NEAR_MM` | 10 mm | ... and facing that wall closer than this (the Problems list; the packer's soft goal counts such faces anywhere) | the owner, 2026-11-30 (number assumed) |
+| PQ-06 | Flat Face by a Wall | `WALL_MIN_AREA_MM2` | 1000 mm^2 | a flat face by a wall counts from this area (about 32 x 32 mm) | the owner, 2026-11-30 (number assumed) |
 | PQ-07 | Flat Face Up | `CAPILLARY_DEG` | 1 degrees | a large flat face facing up within this of flat: the capillary (meniscus) defect | practitioner |
 | PQ-09 | Shallow Face | `STAIR_DEG` | 10 degrees | a large flat face tilted more than the capillary limit but less than this: stair-stepping, worse than the capillary defect; 10 degrees and more is fine | the owner, 2026-11-19 |
 | PQ-05 | (all face rules) | `MIN_AREA_MM2` | 2500 mm^2 | a flat face counts from this area (50 x 50 mm) | assumed |
