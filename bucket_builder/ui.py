@@ -96,7 +96,7 @@ class BUCKETBUILDER_PT_main(_Base, Panel):
 
         status = mon.status() if mon is not None else None
         local = overlay.local_count(context, mon) if mon is not None else None
-        state, rows = overlay.summary(status, local)
+        state, rows = overlay.summary(overlay._with_packer(status), local)
         box = layout.box()
         col = box.column(align=True)
         # (The color of a line is in its icon.  A panel's text can be made
@@ -537,25 +537,12 @@ class BUCKETBUILDER_PT_pack(_Base, Panel):
         sel = [o for o in context.selected_objects if o.type == 'MESH']
         job = packing.JOB
         if job['running']:
-            done, total = job['done'], max(job['total'], 1)
-            left = "" if job['eta'] is None else ", ~%s left" % packing._duration(job['eta'])
+            title, detail, frac = packing.progress_view()
             row = layout.row()
             row.scale_y = 1.4
-            if job['stopping']:
-                row.progress(factor=done / total, type='BAR', text="Stopping...")
-            elif job.get('phase', 'greedy') == 'greedy':
-                row.progress(factor=done / total, type='BAR', text="%d of %d placed%s" % (done, total, left))
-            else:
-                b = job.get('budget') or 0.0
-                frac = 1.0 - (job['time_left'] or 0.0) / b if b > 0 else 0.0
-                placed = job.get('placed', done)
-                text = ("Jiggling%s" % left) if job.get('phase') == 'jiggling' else \
-                    "Spreading the parts out" if job.get('phase') == 'spreading' else \
-                    ("All in, improving: %.1f mm%s" % (job['height'], left) if placed >= total
-                     else "%d of %d in, still trying%s" % (placed, total, left))
-                row.progress(factor=frac, type='BAR', text=text)
-                if job.get('phase') not in ('jiggling', 'spreading'):
-                    _wrapped(layout.column(align=True), "Esc or Stop keeps the layout you see now.", 'INFO')
+            row.progress(factor=frac or 0.0, type='BAR', text=title)
+            if detail:
+                _wrapped(layout.column(align=True), detail[:1].upper() + detail[1:] + ".", 'INFO')
             row = layout.row()
             row.operator("bucketbuilder.pack_stop", icon='CANCEL')
         else:

@@ -19,6 +19,7 @@ appears.  No `bpy` here.
 import json
 import os
 import sys
+import threading
 import time
 import traceback
 
@@ -75,11 +76,30 @@ def read_progress(folder):
         return None
 
 
+_LOCK = threading.Lock()
+
+
 def _write(folder, data):
-    tmp = os.path.join(folder, 'progress.tmp')
-    with open(tmp, 'w') as f:
-        json.dump(data, f)
-    os.replace(tmp, os.path.join(folder, 'progress.json'))
+    with _LOCK:                    # (the main loop and the stage thread both write)
+        tmp = os.path.join(folder, 'progress.tmp')
+        with open(tmp, 'w') as f:
+            json.dump(data, f)
+        os.replace(tmp, os.path.join(folder, 'progress.json'))
+
+
+def _stage_thread(folder, state, jb, t0, quit_):
+    """While the job's main loop is inside one long step (the smallest boxes, the first parts'
+    orientations), its stage is still written about three times a second, so the progress shown
+    moves with the work instead of standing still and then jumping."""
+    while not quit_.wait(0.3):
+        try:
+            st = dict(state)
+            st['stage'] = jb.stage_info()
+            st['seconds'] = time.perf_counter() - t0
+            st['budget'] = jb.budget
+            _write(folder, st)
+        except Exception:          # noqa: BLE001  (progress is a courtesy: never stop the job for it)
+            pass
 
 
 def main(folder):
@@ -122,6 +142,7 @@ def main(folder):
             res = jb.result()
             state['done'], state['total'] = jb.progress
             state['phase'] = jb.phase
+            state['stage'] = jb.stage_info()
             state['version'] = jb.version
             state['budget'] = jb.budget
             state['iterations'] = jb.iterations
@@ -135,11 +156,18 @@ def main(folder):
             state['seconds'] = now - t0
             _write(folder, state)
 
+        state['stage'] = jb.stage_info()
+        state['total'] = len(jb.copies)
         _write(folder, state)
+        quit_ = threading.Event()
+        th = threading.Thread(target=_stage_thread, args=(folder, state, jb, t0, quit_), daemon=True)
+        th.start()
         try:
             while jb.step(0.1):
                 report()
         finally:
+            quit_.set()
+            th.join(1.0)
             jb.close()
         report(final=True)
         if s.spread_aim and not jb.cancel and state.get('placements'):

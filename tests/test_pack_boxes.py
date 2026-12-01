@@ -43,6 +43,15 @@ def socket_like():
     return Mesh(V.astype(np.float64), F.astype(np.int32), 'socket-like')
 
 
+def capsule():
+    """A round bar 230 mm long and 130 mm across, a few facets short of a cylinder: three side by
+    side are wider than the bucket, but two, one, two in its dips fit (a part like the owner's
+    socket, whose section is nearly round)."""
+    v, f = meshes.cylinder(radius=65.0, height=230.0, segs=40)
+    v = v[:, [2, 0, 1]]                                  # (lying along x, as a file might have it)
+    return Mesh(np.asarray(v, np.float64), np.asarray(f, np.int32), 'round-bar')
+
+
 def turned(rng):
     q, _ = np.linalg.qr(rng.normal(size=(3, 3)))
     if np.linalg.det(q) < 0:
@@ -50,8 +59,8 @@ def turned(rng):
     return q
 
 
-def run(mesh, n, base, wall_gap, mode='free', budget=60.0):
-    s = Settings(vlo=(0, 0, 0), vhi=(380, 284, 380), gap=1.5, wall_gap=wall_gap, max_density=None,
+def run(mesh, n, base, wall_gap, mode='free', budget=60.0, gap=1.5):
+    s = Settings(vlo=(0, 0, 0), vhi=(380, 284, 380), gap=gap, wall_gap=wall_gap, max_density=None,
                  time_budget=budget)
     parts = [Part('socket', mesh, quantity=n, mode=mode, base=base)]
     job = J.Job(parts, s, workers=1)
@@ -83,7 +92,32 @@ def main():
     s = Settings(vlo=(0, 0, 0), vhi=(380, 284, 380), gap=1.5, wall_gap=0.0, max_density=None)
     parts = [Part('socket', mesh, quantity=5, mode='free')]
     got = boxpack.pack(parts, [(0, c) for c in range(5)], s.pack_lo, s.pack_hi, s.gap, s.wall_gap)
-    check(got is None, 'five do not fit by their boxes: no box layout')
+    check(got is None, 'five do not fit by their boxes (nor by their square sections): no box layout')
+    # five round-sectioned parts (the owner's socket case, 2026-11-30): as boxes on a grid 2 x 2, but
+    # lying side by side two, one, two, each row in the dips of the one below, all five go in
+    caps = capsule()
+    for trial in range(2):
+        base = turned(rng)
+        t0 = time.perf_counter()
+        res, first, v = run(caps, 5, base, 5.0, gap=5.0)
+        check(len(res.placements) == 5 and not res.unplaced and first is not None and first < 5.0 and v.ok,
+              'five round parts 230 x 130 x 130 mm, turned at random (trial %d): all in by their sections, '
+              'first layout %.1f s, referee %s' % (trial, first or -1, v.ok))
+    # too many: the most that fit are the first layout, at once, and the rest are named as left out
+    res, first, v = run(caps, 12, turned(rng), 5.0, gap=5.0)
+    check(5 <= len(res.placements) < 12 and len(res.placements) + len(res.unplaced) == 12 and first is not None
+          and first < 5.0 and v.ok, 'twelve round parts: %d in at once, %d left out, referee %s'
+          % (len(res.placements), len(res.unplaced), v.ok))
+    s5 = Settings(vlo=(0, 0, 0), vhi=(380, 284, 380), gap=5.0, wall_gap=5.0, max_density=None)
+    got = boxpack.pack([Part('c', caps, quantity=5, mode='free')], [(0, c) for c in range(5)],
+                       s5.pack_lo, s5.pack_hi, 5.0, 5.0)
+    check(got is not None and got['what'] == 'rows of sections', 'the box pass names the rows: %s'
+          % (got and got['what']))
+    six = boxpack.pack([Part('c', caps, quantity=6, mode='free')], [(0, c) for c in range(6)],
+                       s5.pack_lo, s5.pack_hi, 5.0, 5.0)
+    if six is not None:
+        v = referee.check([('p', caps, M) for M in six['M'].values()], s5.vlo, s5.vhi, 5.0, 5.0)
+        check(v.ok, 'six round parts: whatever the box pass gives is clean')
     # a mix: two kinds of boxes, every copy in, none closer than the gap, none outside
     a = Mesh(*[np.asarray(x) for x in meshes.box((60.0, 40.0, 30.0))], 'a')
     b = Mesh(*[np.asarray(x) for x in meshes.box((100.0, 80.0, 50.0))], 'b')

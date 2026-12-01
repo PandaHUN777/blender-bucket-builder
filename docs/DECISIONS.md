@@ -283,6 +283,42 @@ frame's; boxy and round parts (the pringle cases) keep their principal axes. A l
 open parts gained complete sets; the synthetic suite was unchanged. Cost: up to about 1.5 s per part
 of 100 k vertices, once per process.
 
+**The box stage comes first, and rows of round parts are part of it (2026-11-30)**
+
+The owner asked again (he had before) for the obvious first move: turn each part to its smallest box,
+pack the boxes simply, and only use the full voxel search when that fails. The box pass of 1.6.4 did
+exactly that, yet five copies of his socket failed on the first click: as boxes only four fit at 5 mm
+gaps (a row of three is wider than the bucket), so the job went to the search, which took minutes and
+left one out. His hand layout is not a box layout: the parts lie side by side, two, one, two, each row
+in the dips of the one below, because the section is round. So the box stage now has a second half for
+copies of one part (`pack/sections.py`): one box axis along x or y, the copies' convex sections packed
+in the plane across it at the lowest free spot, a few layouts kept at each step (a beam), on 0.5 mm
+grids that keep the gap conservatively (any two grids that keep it keep it in 3D) and FFT no-fit grids
+(eight per family; the other 56 pairs are turned copies of them). When not every copy fits, the most
+that do become the first layout and the search keeps its full time.
+
+Time: the smallest box was most of it (a subdivided synthetic bar of 330 k vertices: 3.0 s); blocked
+extreme points, a vectorized hull, the angle search on the hull's outline only and a per-part memo make
+it 0.7 s, with bit-identical frames on every test shape (so free-mode layouts elsewhere do not change).
+The rows search takes a few tenths of a second. On the owner's sockets (local test) five now go in on
+the first click in about a second and a half of work on the workstation; four still go in as boxes on
+a grid. The synthetic suite (`tools/bench_suite.py --time 15`) gave the same results before and after.
+Not done: mixed kinds still use only the box extreme-point heuristic, and rows of different parts are
+not tried.
+
+**Packer progress is a stage the job names, written while a long step runs (2026-11-30)**
+
+The worker used to report only between the job's steps, so the first long step (smallest boxes,
+the first part's orientations) showed "Packing 0 of N" and an empty pie, and the improving phase
+showed a time left that ran out long before the run ended (compaction and spreading follow). Now the
+job keeps `stage` (analyze i of n, stacks, packing i of n, improving, compacting), a thread in the
+worker writes it three times a second, and `packing.progress_view` words it once for the badge,
+panel and status bar: a time only for packing (from the rate, after two parts), improving (the time
+limit) and spreading (its own limit); "Finishing up" with no time otherwise. While packing, the build
+check's badge is the progress (a ring that fills); the separate badge at the top is left for when the
+build check is off. After a partial pack the badge says "N Parts Didn't Fit" until any packed part
+moves or the scene's objects change (`packing.didnt_fit`, a fingerprint of the packed parts' matrices).
+
 ## Tried and abandoned
 
 **Hiding the snap wireframe**

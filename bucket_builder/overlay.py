@@ -1308,8 +1308,16 @@ def summary(status, local=None):
     staged = status.get('staged', 0)
     if staged:
         # (parts wholly outside: not a failure of the parts inside, but not a build the printer can make as
-        # is either; the headline, unless something worse is the headline)
-        line = (_count(staged, "Part") + " Staged Outside the Bucket", 'staged')
+        # is either; the headline, unless something worse is the headline). Right after a pack that left
+        # parts out, and until anything changes, it says so instead (the owner, 2026-11-30)
+        nf = min(staged, status.get('didnt_fit', 0))
+        if nf:
+            line = (_count(nf, "Part") + " Didn't Fit", 'staged')
+            if staged > nf:
+                rows.insert(0 if not (nc or nout) else len(rows),
+                            (_count(staged - nf, "other part") + " staged outside", ''))
+        else:
+            line = (_count(staged, "Part") + " Staged Outside the Bucket", 'staged')
         rows.insert(0 if not (nc or nout) else len(rows), line)
     if nc or nout:
         state = 'FAIL'
@@ -1393,6 +1401,20 @@ def _badge_prims(state, cx, cy, r, color):
             prims.append((x1, y1, x2, y2, 0.5 * width, 0.0, color))
 
     pen = 0.2 * r
+    if isinstance(state, tuple) and state[0] == 'PACK':
+        # the packer's progress: a ring, filled clockwise from twelve o'clock
+        frac = state[1]
+        rr, hw = 0.72 * r, 0.2 * r
+        prims.append((cx, cy, cx, cy, hw, rr, (0.45, 0.45, 0.45, 0.9)))
+        if frac is None:
+            for i in (-1, 0, 1):
+                prims.append((cx + i * 0.36 * r, cy, cx + i * 0.36 * r, cy, 0.11 * r, 0.0, color))
+        elif frac > 0.0:
+            n = max(1, int(round(64 * min(frac, 1.0))))
+            a = math.pi / 2 - np.linspace(0.0, 2.0 * math.pi * min(frac, 1.0), n + 1)
+            pts = [(cx + rr * math.cos(t), cy + rr * math.sin(t)) for t in a]
+            line(pts, 2.0 * hw)
+        return prims
     if state in ('WARN', 'STAGED'):
         # corners on a circle a little smaller than the ring of the other
         # states, and lowered so that the triangle looks centered
@@ -1443,13 +1465,45 @@ def _palette(p):
             'printer': (blue[0], blue[1], blue[2], 1.0)}
 
 
+def _packer_badge():
+    """(headline, detail, fraction) of a packing run going on, or None."""
+    try:
+        from . import packing
+        if not packing.JOB.get('running'):
+            return None
+        return packing.progress_view()
+    except Exception:                    # noqa: BLE001  (the badge must draw whatever happens)
+        return None
+
+
+def _with_packer(status):
+    """The status with what the last pack could not fit (packing.didnt_fit), for ``summary``."""
+    if not status or not status.get('staged'):
+        return status
+    try:
+        from . import packing
+        n = packing.didnt_fit(bpy.context.scene)
+    except Exception:                    # noqa: BLE001
+        n = 0
+    if n:
+        status = dict(status, didnt_fit=n)
+    return status
+
+
 def badge_layout(status, p, ui, local=None):
     """What the badge shows and how much room it takes: (state, rows with
     their colors, width, height) in pixels, margins included.  ``local``:
     see ``summary``."""
+    status = _with_packer(status)
     state, rows = summary(status, local)
     tones = _palette(p)
     rows = [(line, tones[tone]) for line, tone in rows[:10]]
+    pk = _packer_badge()
+    if pk is not None:
+        # while the packer works the badge is its progress: a pie and the step it is on
+        title, detail, frac = pk
+        state = ('PACK', frac)
+        rows = [(title, tones['printer'])] + ([(detail, tones[''])] if detail else [])
     printer = status.get('printer') if status else None
     if printer:
         rows.append((printer, tones['printer']))      # which printer this is for

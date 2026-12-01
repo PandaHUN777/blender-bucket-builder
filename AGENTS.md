@@ -31,6 +31,7 @@ Cursor and Gemini CLI read it directly.
     python3 tests/test_pack_voxel.py; python3 tests/test_pack_greedy.py; python3 tests/test_pack_pattern.py
     python3 tests/test_pack_quality.py; python3 tests/test_pack_stack.py; python3 tests/test_pack_job.py   # the packer (job: about 20 minutes)
     python3 tests/test_pack_spread.py   # Spread, about 2 minutes
+    python3 tests/test_pack_boxes.py    # the box stage: boxes on a grid, rows of round parts
     python3.11 -m compileall -q bucket_builder   # still valid for Blender 4.2's Python
 
     # in Blender: install the add-on into the profile BLENDER_USER_RESOURCES points to,
@@ -45,7 +46,7 @@ Cursor and Gemini CLI read it directly.
     blender --background --python tests/blender_buckets_test.py  # several buckets: make, switch, export, delete
     blender --background --python tests/blender_gpu_test.py -- out   # overlay, off screen
     blender --background --python tests/blender_draw_order_test.py   # draw order shared with Crosscut (#28)
-    SDL_VIDEO_FORCE_EGL=1 bash tests/gui_on_xvfb.sh blender out [blender_gui_test.py|blender_gui_undo.py|blender_gui_stress.py]
+    SDL_VIDEO_FORCE_EGL=1 bash tests/gui_on_xvfb.sh blender out [blender_gui_test.py|blender_gui_undo.py|blender_gui_stress.py|blender_gui_badge.py]
     blender --background --python tests/blender_upgrade_test.py -- old.zip new.zip   # empty profile
 
     # timings and comparisons
@@ -625,6 +626,15 @@ pixels (`plot.text_mask`), the selected parts' layers marked (`BuildReport.pick`
 dense bands without outlines or arrows (`ops.crosscut_dense` on turning the switch on). Not tried yet:
 undo across a bucket switch in a window, a real click (the test sets the active object), many buckets
 with large builds (switching re-reads the parts).
+
+**2026-11-30 (packer: box stage, progress; unreleased).** The box stage gained rows of round parts
+(`pack/sections.py`, called from `boxpack.pack` for copies of one part when the grid fails; partial
+layouts with `allow_partial`), the smallest box is about four times faster with identical frames
+(`minbox.hull`, `_silhouettes`, memo `_CACHE`), the job names its `stage` and `pack/worker.py` writes it
+from a thread, `packing.progress_view` is the one wording, the build check's badge is the progress while
+packing (`overlay._packer_badge`, state `('PACK', fraction)`), and `packing.didnt_fit` turns the staged
+note into "N Parts Didn't Fit" after a partial pack. Rotation defaults to Free. Window test:
+`tests/blender_gui_badge.py` (screenshots of the badge). Why and timings: DECISIONS.
 
 **Next (2026-11-11, the owner's notes):** issues #28 - #40: overlay
 drawing order, inside-out and non-manifold checks, hidden parts by

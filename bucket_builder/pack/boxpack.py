@@ -15,10 +15,11 @@ had anyway.
 """
 
 import itertools
+import math
 
 import numpy as np
 
-from . import minbox
+from . import minbox, sections
 
 _EPS = 1e-6
 
@@ -74,6 +75,7 @@ def _min_rect_z(V):
 class _Kind:
     def __init__(self, i, part, face_cost=None):
         R, V = _frame(part)
+        self.R, self.V, self.part = R, V, part
         self.i = i
         self.turns = []                      # (rotation applied after base, box size, box min corner)
         base = np.asarray(part.base, float)[:3, :3]
@@ -89,6 +91,28 @@ class _Kind:
             # only the turns that leave the least flat area facing up (a base down, not up: PQ-07)
             least = min(cost)
             self.turns = [t for t, c in zip(self.turns, cost) if c <= least + 1e-6]
+
+
+def _rows(kind, n, lo, hi, gap, restricted):
+    """Copies of one part lying side by side, by their sections (pack/sections.py), when they do
+    not fit as boxes on a grid; None if not every copy fits."""
+    part = kind.part
+    if part.mode not in ('free', 'z'):
+        return None
+    base = np.asarray(part.base, float)[:3, :3]
+    L0 = kind.R @ base
+    if part.mode == 'z':
+        def allowed(L):                      # a turn about z only
+            return np.allclose((L @ np.linalg.inv(L0))[2], [0.0, 0.0, 1.0], atol=1e-6)
+    elif restricted:
+        ok = [t[0] for t in kind.turns]
+
+        def allowed(L):                      # the turns the flat-face rule left
+            return any(np.allclose(L, A, atol=1e-6) for A in ok)
+    else:
+        allowed = None
+    hv = minbox.hull(kind.V)[0] if part.mode == 'free' else kind.V[::max(1, len(kind.V) // 5000)]
+    return sections.pack_rows(np.asarray(part.mesh.verts, float), base, kind.R, hv, n, lo, hi, gap, allowed)
 
 
 def _matrix(L, lo_box, corner):
@@ -164,14 +188,22 @@ def _extreme_points(items, lo, hi, gap, prefer):
     return out, top, boxes
 
 
-def pack(parts, copies, pack_lo, pack_hi, gap, wall_gap=0.0, face_cost=None):
+def pack(parts, copies, pack_lo, pack_hi, gap, wall_gap=0.0, face_cost=None, on_step=None, allow_partial=False):
     """Every copy placed by its box, or None. Returns {'M': {(part, copy): 4 x 4 mm}, 'height': mm,
-    'what': text}. face_cost(part, 3 x 3) -> a cost of a turn (flat area facing up), if it counts."""
+    'what': text}; with `allow_partial`, the most copies rows of sections could take ('partial': True)
+    when not all fit. face_cost(part, 3 x 3) -> a cost of a turn (flat area facing up), if it counts."""
     lo = np.asarray(pack_lo, float) + np.array([wall_gap, wall_gap, 0.0])
     hi = np.asarray(pack_hi, float) - np.array([wall_gap, wall_gap, 0.0])
     if np.any(hi <= lo):
         return None
-    kinds = {i: _Kind(i, parts[i], face_cost) for i in sorted({q[0] for q in copies})}
+    ids = sorted({q[0] for q in copies})
+    step = on_step or (lambda k, n: None)
+    kinds = {}
+    for k, i in enumerate(ids):                # (the smallest box of each kind: the slow part)
+        step(k, len(ids) + 1)
+        kinds[i] = _Kind(i, parts[i], face_cost)
+    step(len(ids), len(ids) + 1)
+    partial = None
     if len(kinds) == 1:
         (i, kind), = kinds.items()
         qs = [q for q in copies if q[0] == i]
@@ -180,6 +212,15 @@ def pack(parts, copies, pack_lo, pack_hi, gap, wall_gap=0.0, face_cost=None):
             M, top, B = got
             return {'M': {q: M[n] for n, q in enumerate(qs)}, 'height': top, 'what': 'boxes on a grid',
                     'boxes': {q: B[n] for n, q in enumerate(qs)}, 'limit': float(hi[2])}
+        rows = _rows(kind, len(qs), lo, hi, gap, face_cost is not None)
+        if rows is not None:
+            qs = qs[:len(rows['M'])]
+            got = {'M': {q: rows['M'][n] for n, q in enumerate(qs)}, 'height': rows['height'],
+                   'what': rows['what'], 'boxes': {q: rows['boxes'][n] for n, q in enumerate(qs)},
+                   'limit': float(hi[2]), 'rows': rows, 'order': list(qs)}
+            if not rows['partial']:
+                return got
+            partial = got
     vol = {i: float(np.prod(k.turns[0][1])) for i, k in kinds.items()}
     items = sorted(((q, kinds[q[0]]) for q in copies), key=lambda t: -vol[t[0][0]])
     best = None
@@ -189,6 +230,9 @@ def pack(parts, copies, pack_lo, pack_hi, gap, wall_gap=0.0, face_cost=None):
         if got is not None and (best is None or got[1] < best[1] - _EPS):
             best = got
     if best is None:
+        if allow_partial and partial is not None:
+            partial['partial'] = True       # (not every copy: a start the search may beat)
+            return partial
         return None
     return {'M': best[0], 'height': best[1], 'what': 'boxes', 'boxes': best[2], 'limit': float(hi[2])}
 
@@ -213,6 +257,19 @@ def stretch(got, need):
         mid = 0.5 * (lo_f + hi_f)
         lo_f, hi_f = (mid, hi_f) if top(mid) < z0 + need else (lo_f, mid)
     f = hi_f
+    if 'rows' in got:
+        # sections may sit in each other's dips: lift by whole cells and check the grids again
+        h = got['rows']['h']
+        lifts = {k: math.ceil((f - 1.0) * (a[2] - z0) / h - 1e-9) * h for k, (a, _) in boxes.items()}
+        if max(boxes[k][0][2] + boxes[k][1][2] + lifts[k] for k in boxes) > got['limit'] + _EPS:
+            return False
+        if not sections.lift_ok(got['rows'], [lifts[k] for k in got['order']]):
+            return False
+        for k, (a, d) in boxes.items():
+            got['M'][k][2, 3] += lifts[k]
+            boxes[k] = (a + np.array([0.0, 0.0, lifts[k]]), d)
+        got['height'] = max(a[2] + d[2] for a, d in boxes.values())
+        return True
     if top(f) > got['limit'] + _EPS:
         return False
     for k, (a, d) in boxes.items():

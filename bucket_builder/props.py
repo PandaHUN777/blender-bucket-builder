@@ -293,7 +293,7 @@ class BucketBuilderSettings(PropertyGroup):
 
     # the packer (experimental)
     pack_mode: EnumProperty(
-        name="Rotation", default='Z',
+        name="Rotation", default='FREE',
         items=(('FIXED', "Fixed", "Keep each part's rotation; only move it"),
                ('Z', "About Z", "Turn parts about the vertical axis"),
                ('FREE', "Free", "Any of the 24 axis-aligned orientations of a part's principal axes")),

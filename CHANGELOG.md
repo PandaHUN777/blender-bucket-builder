@@ -19,6 +19,18 @@ before 1.6.4 are in `AGENTS.md` ("Working notes: state") and the GitHub releases
   Build Report, under Print-Quality Notes, and the ◀ ▶ arrows that stepped through the bands are gone.
   With Crosscut 0.24.0 or newer, turning it on puts a horizontal section through the middle of the
   densest band (never over a section of your own; turning it off gives Crosscut its settings back) (#53).
+* **Packer, first layout in seconds for copies of one part:** each part is turned to its smallest box
+  first, and copies that do not fit as boxes on a grid are tried lying side by side, packed by their
+  round sections (two, one, two, each row in the dips of the one below). Five socket-sized parts that
+  needed Keep Trying and minutes now go in on the first click. When not every copy fits, the most that
+  do are the first layout, and the search goes on from there. The smallest box itself is about four
+  times faster (same results).
+* **Packer progress:** the badge in the viewport becomes the packer's status while it runs: a ring that
+  fills and the step it is on ("Analyzing mesh 1 of 1", "Trying simple layouts", "Packing part 2 of
+  4", "Improving layout", "Finishing up", "Spreading the parts out"), with a time left only where it is
+  known. The panel and the status bar say the same. After a pack that left parts out the badge says
+  "2 Parts Didn't Fit" until anything changes.
+* **Packer:** Rotation is Free by default.
 
 ## 1.6.10 (2026-11-26)
 

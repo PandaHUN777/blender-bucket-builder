@@ -12,6 +12,7 @@ import math
 import numpy as np
 
 MAX_NORMALS = 400        # hull face directions tried for the smallest box
+EXTREME_BLOCK = 16384    # points per block in _extremes
 
 
 def _extremes(points, n=600):
@@ -25,17 +26,33 @@ def _extremes(points, n=600):
     pts = points
     if len(pts) > 200000:
         pts = pts[np.random.default_rng(0).choice(len(pts), 200000, replace=False)]
-    pr = pts @ d.T
-    idx = np.unique(np.concatenate([pr.argmax(axis=0), pr.argmin(axis=0)]))
+    # by blocks, directions in rows: a reduction along contiguous rows, and no (points x directions)
+    # matrix of a gigabyte (2026-11-30: 2.3 s -> 0.2 s on a part of 1 M vertices)
+    best_hi = np.full(n, -np.inf)
+    best_lo = np.full(n, np.inf)
+    arg_hi = np.zeros(n, np.int64)
+    arg_lo = np.zeros(n, np.int64)
+    rows = np.arange(n)
+    for s in range(0, len(pts), EXTREME_BLOCK):
+        pr = d @ pts[s:s + EXTREME_BLOCK].T
+        a, b = pr.argmax(axis=1), pr.argmin(axis=1)
+        va, vb = pr[rows, a], pr[rows, b]
+        up, dn = va > best_hi, vb < best_lo          # (strictly: ties keep the first point, as argmax)
+        best_hi[up], arg_hi[up] = va[up], a[up] + s
+        best_lo[dn], arg_lo[dn] = vb[dn], b[dn] + s
+    idx = np.unique(np.concatenate([arg_hi, arg_lo]))
     return pts[idx]
 
 
-def _hull(points):
+def _hull(points, faces=False):
+    return _hull_core(_extremes(np.asarray(points, dtype=np.float64)), with_faces=faces)
+
+
+def _hull_core(pts, with_faces=False):
     """Convex hull of a part: (vertices (k, 3), outward face normals (f, 3),
     face areas (f,)).  Made from the part's extreme points (see
     ``_extremes``), incrementally: what it is for is choosing an
     orientation, and the final box is measured on all points."""
-    pts = _extremes(np.asarray(points, dtype=np.float64))
     span = float(np.ptp(pts, axis=0).max()) if len(pts) else 0.0
     eps = 1e-9 * max(span, 1e-30)
     if len(pts) < 4 or span <= 0.0:
@@ -50,15 +67,44 @@ def _hull(points):
     if abs(float((pts[i3] - pts[i0]) @ nrm0)) <= eps * float(np.linalg.norm(nrm0)):
         raise ValueError("the part is flat")
     inside = pts[[i0, i1, i2, i3]].mean(axis=0)
-    faces = []
+    # faces as rows of arrays (a removed face is marked dead), so that which faces a point sees is
+    # one product, not a Python loop over every face (2026-11-30: 1.2 s -> 0.2 s); the faces kept,
+    # and their order, are those of the list this replaced
+    cap = 256
+    F = np.zeros((cap, 3), np.int64)
+    N = np.zeros((cap, 3))
+    C = np.zeros(cap)
+    alive = np.zeros(cap, bool)
+    count = [0]
+
+    P = pts.tolist()
+    ins = inside.tolist()
 
     def add(a, b, c):
-        n = np.cross(pts[b] - pts[a], pts[c] - pts[a])
-        if np.dot(n, pts[a] - inside) < 0.0:
+        # (plain floats: numpy's per-call overhead was most of the hull's time)
+        nonlocal F, N, C, alive, cap
+        pa, pb, pc = P[a], P[b], P[c]
+        u0, u1, u2 = pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]
+        v0, v1, v2 = pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2]
+        n0, n1, n2 = u1 * v2 - u2 * v1, u2 * v0 - u0 * v2, u0 * v1 - u1 * v0
+        if n0 * (pa[0] - ins[0]) + n1 * (pa[1] - ins[1]) + n2 * (pa[2] - ins[2]) < 0.0:
             b, c = c, b
-            n = -n
-        ln = float(np.linalg.norm(n))
-        faces.append((a, b, c, n / ln if ln > 0 else n, float(np.dot(n / ln if ln > 0 else n, pts[a]))))
+            n0, n1, n2 = -n0, -n1, -n2
+        ln = math.sqrt(n0 * n0 + n1 * n1 + n2 * n2)
+        if ln > 0:
+            n0, n1, n2 = n0 / ln, n1 / ln, n2 / ln
+        if count[0] == cap:
+            cap *= 2
+            F = np.resize(F, (cap, 3))
+            N = np.resize(N, (cap, 3))
+            C = np.resize(C, cap)
+            alive = np.concatenate([alive, np.zeros(cap - len(alive), bool)])
+        j = count[0]
+        F[j] = (a, b, c)
+        N[j] = (n0, n1, n2)
+        C[j] = n0 * pa[0] + n1 * pa[1] + n2 * pa[2]
+        alive[j] = True
+        count[0] += 1
 
     for f in ((i0, i1, i2), (i0, i1, i3), (i0, i2, i3), (i1, i2, i3)):
         add(*f)
@@ -66,25 +112,45 @@ def _hull(points):
         if p in (i0, i1, i2, i3):
             continue
         q = pts[p]
-        seen = [f for f in faces if float(np.dot(f[3], q)) - f[4] > eps]
-        if not seen:
+        m = count[0]
+        seen = np.nonzero(alive[:m] & (N[:m] @ q - C[:m] > eps))[0]
+        if not len(seen):
             continue
         edges = {}
-        for a, b, c, _, _ in seen:
+        for a, b, c in F[seen].tolist():
             for e in ((a, b), (b, c), (c, a)):
                 if (e[1], e[0]) in edges:
                     del edges[(e[1], e[0])]
                 else:
                     edges[e] = True
-        ids = {id(f) for f in seen}
-        faces[:] = [f for f in faces if id(f) not in ids]
+        alive[seen] = False
         for a, b in edges:
             add(a, b, p)
-    nrm = np.array([f[3] for f in faces])
-    tri = np.array([[f[0], f[1], f[2]] for f in faces])
+    keep = np.nonzero(alive[:count[0]])[0]
+    nrm = N[keep].copy()
+    tri = F[keep].copy()
     area = 0.5 * np.linalg.norm(np.cross(pts[tri[:, 1]] - pts[tri[:, 0]], pts[tri[:, 2]] - pts[tri[:, 0]]), axis=1)
     used = np.unique(tri)
+    if with_faces:
+        return pts[used], nrm, area, np.searchsorted(used, tri)
     return pts[used], nrm, area
+
+
+def _silhouettes(nrm, tri, k, dirs, tol=1e-9):
+    """(k, directions) bool: the hull vertices on the outline seen along each direction (a face
+    on each side of it). A rectangle around the shadow only ever touches those, so the angle
+    search can skip the rest (the same areas, from a tenth of the points)."""
+    s = nrm @ np.asarray(dirs).T
+    v = tri.ravel()
+    order = np.argsort(v, kind='stable')
+    vs = v[order]
+    starts = np.r_[0, np.nonzero(np.diff(vs))[0] + 1]
+    vals = s[order // 3]
+    mn = np.minimum.reduceat(vals, starts, axis=0)
+    mx = np.maximum.reduceat(vals, starts, axis=0)
+    out = np.zeros((k, len(dirs)), bool)
+    out[vs[starts]] = (mn <= tol) & (mx >= -tol)
+    return out
 
 
 def _directions(nrm, area, limit):
@@ -148,14 +214,53 @@ def rotation_min_height(points):
     return F
 
 
+_CACHE = {}
+_CACHE_SIZE = 16
+
+
+def _key(points, tag):
+    import hashlib
+    a = np.ascontiguousarray(points, dtype=np.float64)
+    return (tag, a.shape, hashlib.sha1(a.data).hexdigest())
+
+
 def rotation_min_volume(points):
     """A rotation that makes the part's bounding box smallest; of its three
-    sides the shortest is put upright (lowest too)."""
-    hv, nrm, area = _hull(points)
+    sides the shortest is put upright (lowest too).  Remembered for the last
+    few point sets (the box pass and the search's frames ask for the same part)."""
+    key = _key(points, 'vol')
+    got = _CACHE.get(key)
+    if got is None:
+        got = _rotation_min_volume(points)
+        if len(_CACHE) >= _CACHE_SIZE:
+            _CACHE.pop(next(iter(_CACHE)))
+        _CACHE[key] = got
+    return got.copy()
+
+
+def hull(points):
+    """``_hull`` remembered for the last few point sets: (vertices, normals, areas)."""
+    return _hull_faces(points)[:3]
+
+
+def _hull_faces(points):
+    key = _key(points, 'hull')
+    got = _CACHE.get(key)
+    if got is None:
+        got = _hull(points, faces=True)
+        if len(_CACHE) >= _CACHE_SIZE:
+            _CACHE.pop(next(iter(_CACHE)))
+        _CACHE[key] = got
+    return got
+
+
+def _rotation_min_volume(points):
+    hv, nrm, area, tri = _hull_faces(points)
     dirs, _ = _directions(nrm, area, MAX_NORMALS)
+    sil = _silhouettes(nrm, tri, len(hv), dirs)
     best = None
-    for n in dirs:
-        F = _frame(n, hv)
+    for j, n in enumerate(dirs):
+        F = _frame(n, hv[sil[:, j]])
         p = hv @ F.T
         ext = p.max(axis=0) - p.min(axis=0)
         vol = float(ext.prod())

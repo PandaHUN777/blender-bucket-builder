@@ -31,7 +31,7 @@ Little things the maintainer asked for or caught, what the status page shows. Co
 
 | Bugs found | UI tweaks | New features | Direction | Total |
 |---|---|---|---|---|
-| 20 | 33 | 38 | 50 | 141 |
+| 20 | 36 | 38 | 51 | 145 |
 
 ## Sessions
 
@@ -42,6 +42,7 @@ line counts once, in the session it came up in.
 | Date | Tool and model | Prompts | Steering lines |
 |---|---|---|---|
 | 2026-11-30 | Claude Code (workstation), Opus 5.5, one of three parallel sessions sent by an orchestrating session (density plot, several buckets) | 1 | 6 |
+| 2026-11-30 (packer: box stage, progress) | Claude Code (workstation), Opus 5.5, sent by an orchestrating session | 1 | 4 |
 | 2026-11-23 to 26 | Claude Code (workstation), Opus 5.5, two sessions, sent by an orchestrating session | 2 | 20 |
 | 2026-11-14 to 18 | Claude Code (workstation), Opus 5.5, sent by an orchestrating session | 1 | 18 |
 | 2026-11-11 | Claude Code (workstation), Opus 5.5 | 1 | 5 |
@@ -154,6 +155,10 @@ the detail.
 - 2026-11-24 [direction]: several buckets in one file: weigh scenes, view layers and collections and recommend one.
 - 2026-11-24 [feature]: an easy copies dialog ("5 of this part") and series labels that stay editable (#54, #39).
 - 2026-11-24 [ui]: a fixed place in the panel for the last result line, not only Blender's easily missed report.
+- 2026-11-30 [ui]: free rotation as the packer's default.
+- 2026-11-30 [tested][direction]: five sockets failed first try and took 4 minutes, packed by hand in moments: smallest box first, then a simple box pack, the full search only as the fallback (asked before).
+- 2026-11-30 [ui]: progress that names the step, moves during each step and gives an honest time or none.
+- 2026-11-30 [ui]: the badge as the packer's status bar, and "N parts didn't fit" after a partial pack until anything changes.
 - 2026-11-05 [direction]: the packer's goal for chips: what you'd get by pulling half a tube out, laying it down, and putting the other half next to it.
 - 2026-11-05 [direction]: chips sized and counted so that they fit two side-by-side horizontal stacks.
 - 2026-11-05 [feature]: the reel opens on the can's label, lid off, a pack by hand; then dump, a bad packer, back to the pile, ours.

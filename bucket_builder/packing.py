@@ -242,9 +242,12 @@ class BUCKETBUILDER_OT_pack(Operator):
         self._applied = 0
         self._shown = (0, 0.0)                   # (version of the layout shown, when)
         self._stop_t = None
+        LEFT.clear()
         JOB.update(running=True, done=0, total=sum(p.quantity for p in self._parts), eta=None,
                    elapsed=0.0, stopping=False, phase='greedy', height=0.0, first_height=None,
-                   budget=self._settings.time_budget, time_left=None)
+                   budget=self._settings.time_budget, budget0=self._settings.time_budget, time_left=None, stage=None, seconds=0.0,
+                   mode=self._mode, placed=0, phase_t=0.0,
+                   spread_s=float(getattr(self._settings, 'spread_seconds', 0.0) or 0.0))
         _pause_pairs(context.scene, True)
         wm = context.window_manager
         self._timer = wm.event_timer_add(0.2, window=context.window)
@@ -339,37 +342,12 @@ class BUCKETBUILDER_OT_pack(Operator):
         return True
 
     def _status(self, context):
-        done, total = JOB['done'], JOB['total']
-        el = time.perf_counter() - self._t0
-        JOB['elapsed'] = el
-        if JOB['phase'] == 'greedy':
-            JOB['eta'] = (el / done * (total - done)) if done >= 2 else None
-        else:
-            JOB['eta'] = JOB['time_left']
-        left = "" if JOB['eta'] is None else ", about %s left" % _duration(JOB['eta'])
-        set_ = self._settings.time_budget
-        if JOB['budget'] and set_ and JOB['budget'] > set_ * 1.01 and JOB['phase'] != 'greedy':
-            # (the job adds time once when parts are left out or the build nears the top: say so, or the
-            # bar seems to lie; the owner, 2026-11-24, on honest estimates)
-            left += " (extra time: %s)" % ("parts are left out" if JOB.get('placed', total) < total
-                                           else "the build is near the top")
-        if JOB['stopping']:
-            text = "Stopping..."
-        elif JOB['phase'] == 'greedy':
-            text = "Packing: %d of %d parts, %s%s   (Esc to stop)" % (done, total, _duration(el), left)
-        elif JOB['phase'] in ('jiggling', 'compacting') and self._mode != 'pack':
-            text = "Jiggling: nudging parts until every rule is kept, %s%s   (Esc to stop)" % (_duration(el), left)
-        else:
-            placed = len(self._result.placements) if getattr(self, '_result', None) is not None else done
-            JOB['placed'] = placed
-            if placed >= total:
-                text = ("All %d parts are in, %.1f mm high. Still looking for a better layout%s. "
-                        "Esc keeps the layout you see now." % (total, JOB['height'], left))
-            else:
-                text = ("%d of %d parts are in. Still trying to fit the rest%s. "
-                        "Esc keeps the layout you see now." % (placed, total, left))
+        JOB['elapsed'] = time.perf_counter() - self._t0
+        if getattr(self, '_result', None) is not None:
+            JOB['placed'] = len(self._result.placements)
+        title, detail, _frac = progress_view()
         try:
-            context.workspace.status_text_set(text)
+            context.workspace.status_text_set("%s, %s" % (title, detail) if detail else title)
         except Exception:
             pass
         _redraw_views()
@@ -400,6 +378,8 @@ class BUCKETBUILDER_OT_pack(Operator):
         alive = self._proc.poll() is None
         if r is not None:
             JOB['done'] = r['done']
+            JOB['stage'] = r.get('stage')
+            JOB['seconds'] = r.get('seconds', 0.0)
             self._take_state(r.get('phase', 'greedy'), r.get('height', 0.0), r.get('budget'),
                              r.get('seconds', 0.0))
             self._result = _result_from(r)
@@ -436,6 +416,8 @@ class BUCKETBUILDER_OT_pack(Operator):
         else:
             jb = self._job
             JOB['done'] = jb.progress[0]
+            JOB['stage'] = jb.stage_info()
+            JOB['seconds'] = time.perf_counter() - self._t0
             self._take_state(jb.phase, jb._best_height() if jb.best else 0.0, jb.budget, jb.elapsed)
             done = not self._thread.is_alive()
         if not done:
@@ -449,6 +431,8 @@ class BUCKETBUILDER_OT_pack(Operator):
         return {'FINISHED'}
 
     def _take_state(self, phase, height, budget, seconds):
+        if phase != JOB.get('phase'):
+            JOB['phase_t'] = time.perf_counter() - self._t0     # (this side's clock: the worker is quiet then)
         if phase != 'greedy' and JOB['first_height'] is None and height:
             JOB['first_height'] = height
         JOB['phase'] = phase
@@ -506,6 +490,12 @@ class BUCKETBUILDER_OT_pack(Operator):
         missing = len(rest)
         self._stage_beside(rest)
         context.view_layer.update()
+        LEFT.clear()
+        if missing and self._mode == 'pack':
+            # the badge says "N parts didn't fit" instead of "staged outside" until anything changes
+            objs = [o for objs in self._objects for o in objs]
+            LEFT.update(scene=context.scene.name, n=missing, names=[o.name for o in objs],
+                        sig=_fingerprint(context.scene, [o.name for o in objs]), checked=time.perf_counter())
         rep = metrics.measure(res.items(self._parts) + [('locked', m, M) for m, M in self._lock],
                               self._vlo, self._vhi)              # (the whole build: locked parts too)
         total = sum(len(objs) for objs in self._objects)
@@ -699,17 +689,8 @@ def badge_state(now=None):
     """(title, detail, fraction or None, color) of what to show, or None."""
     now = time.perf_counter() if now is None else now
     if JOB['running']:
-        done, total = JOB['done'], max(JOB['total'], 1)
-        if JOB['stopping']:
-            return ("Stopping the packer...", "the parts placed so far stay", done / total, ACCENT)
-        left = "" if JOB['eta'] is None else "about %s left, " % _duration(JOB['eta'])
-        if JOB.get('phase', 'greedy') != 'greedy':
-            b = JOB.get('budget') or 0.0
-            frac = 1.0 - (JOB['time_left'] or 0.0) / b if b > 0 else None
-            if JOB.get('phase') == 'jiggling':
-                return ("Jiggling parts into place", left + "Esc to stop", frac, ACCENT)
-            return ("Improving the layout: %.1f mm" % JOB['height'], left + "Esc keeps the best", frac, ACCENT)
-        return ("Packing: %d of %d parts" % (done, total), left + "Esc to stop", done / total, ACCENT)
+        title, detail, frac = progress_view()
+        return (title, detail, frac, ACCENT)
     if TIMING.get('proc') is not None:
         f = TIMING.get('fraction', 0.0)
         left = "" if TIMING.get('eta') is None else "about %s left, " % _duration(TIMING['eta'])
@@ -732,7 +713,14 @@ def _wedge(cx, cy, r, frac, n=48):
     return tri.reshape(-1, 2)
 
 
+def _hud_shown(scene):
+    st = props.settings(scene)
+    return st is not None and props.active(st) and st.show_hud and monitor.get(scene) is not None
+
+
 def draw_badge():
+    if JOB['running'] and _hud_shown(bpy.context.scene):
+        return                                   # (the build check's badge shows the packer's progress)
     state = badge_state()
     if state is None:
         return
@@ -785,7 +773,104 @@ TIMING = {'proc': None, 't0': 0.0, 'fraction': 0.0, 'eta': None, 'done_at': None
 
 
 JOB = {'running': False, 'done': 0, 'total': 0, 'eta': None, 'elapsed': 0.0, 'stopping': False,
-       'phase': 'greedy', 'height': 0.0, 'first_height': None, 'budget': None, 'time_left': None}
+       'phase': 'greedy', 'height': 0.0, 'first_height': None, 'budget': None, 'time_left': None,
+       'stage': None, 'seconds': 0.0, 'mode': None, 'placed': 0, 'budget0': None}
+
+
+LEFT = {}       # the last pack's parts that did not fit: {scene, n, names, sig, checked}
+
+
+def _fingerprint(scene, names):
+    """What a change to the packed parts (moved, added, removed) would change."""
+    objs = scene.objects
+    out = [len(objs)]
+    for nm in names:
+        o = objs.get(nm)
+        if o is None:
+            out.append(None)
+            continue
+        out.append(tuple(round(v, 5) for row in o.matrix_world for v in row))
+    return tuple(out)
+
+
+def didnt_fit(scene):
+    """How many parts the last pack could not fit, while nothing has changed since (moved, added,
+    removed parts, or a new run); 0 otherwise."""
+    if not LEFT or JOB['running'] or scene is None or LEFT.get('scene') != scene.name:
+        return 0
+    now = time.perf_counter()
+    if now - LEFT['checked'] > 0.25:              # (at most four times a second: it reads every part)
+        LEFT['checked'] = now
+        try:
+            same = _fingerprint(scene, LEFT['names']) == LEFT['sig']
+        except Exception:                         # noqa: BLE001
+            same = False
+        if not same:
+            LEFT.clear()
+            return 0
+    return LEFT['n']
+
+
+def progress_view():
+    """(headline, detail, fraction 0 - 1 or None) of the packer's progress: one wording for the
+    badge, the panel and the status bar (the owner, 2026-11-30: say which step it is on, let the pie
+    move during each step, and give a time only where it is honest)."""
+    done, total = JOB['done'], max(JOB['total'], 1)
+    st = JOB.get('stage') or {}
+    key = st.get('key', 'prepare')
+    phase = JOB.get('phase', 'greedy')
+    seconds = JOB.get('seconds') or JOB.get('elapsed') or 0.0
+    budget = JOB.get('budget') or 0.0
+    esc = "Esc keeps the best layout"
+    if JOB['stopping']:
+        return "Stopping the packer", "the parts placed so far stay", None
+    if phase == 'jiggling' or (JOB.get('mode') not in (None, 'pack') and phase != 'spreading'):
+        frac = min(1.0, seconds / budget) if budget > 0 else None
+        left = max(0.0, budget - seconds) if budget > 0 else None
+        return ("Fixing issues", ("up to %s left, " % _duration(left) if left else "") + "Esc to stop", frac)
+    if phase == 'spreading':
+        took, span = (JOB.get('elapsed') or 0.0) - (JOB.get('phase_t') or 0.0), JOB.get('spread_s') or 0.0
+        if 0 < span and took < span:
+            return ("Spreading the parts out", "evening out the gaps; about %s left" % _duration(span - took),
+                    took / span)
+        return "Spreading the parts out", "evening out the gaps", None
+    if key == 'prepare' and not st.get('all_in'):
+        return "Getting ready", "Esc to stop", 0.0
+    if key == 'analyze':
+        n = st['total'] - 1
+        if st['done'] < n:
+            return ("Analyzing mesh %d of %d" % (st['done'] + 1, n), "finding its smallest box",
+                    st['done'] / max(st['total'], 1))
+        return "Trying simple layouts", "boxes and rows of parts", n / max(st['total'], 1)
+    if key == 'stacks' and not st.get('all_in'):
+        return "Trying stacks of parts", "Esc to stop", 0.0
+    if key == 'kinds' and not st.get('all_in'):
+        return ("Laying out part kind %d of %d" % (min(st['done'] + 1, st['total']), st['total']),
+                "Esc to stop", st['done'] / max(st['total'], 1))
+    if key == 'packing' and not st.get('all_in') and not st.get('layout'):
+        d, n = st['done'], max(st['total'], 1)
+        el = JOB.get('elapsed') or seconds
+        eta = (el / d * (n - d)) if d >= 2 else None
+        return ("Packing part %d of %d" % (min(d + 1, n), n),
+                ("about %s left, " % _duration(eta) if eta is not None else "") + "Esc to stop", d / n)
+    # a layout is at hand: the rest of the time looks for a better one
+    placed = JOB.get('placed') or (total if st.get('all_in') else done)
+    what = ("all %d parts in" % total if placed >= total else "%d of %d parts in" % (placed, total))
+    if JOB.get('height') and placed >= total:
+        what += ", %.0f mm high" % JOB['height']
+    if key == 'compacting' or budget <= 0:
+        return "Finishing up", what, 1.0 if key == 'compacting' else None
+    left = budget - seconds
+    if left < 1.0:
+        return "Finishing up", what, 1.0
+    extra = ""
+    set_ = JOB.get('budget0')
+    if set_ and budget > set_ * 1.01:
+        # (the job adds time once when parts are left out or the build nears the top: say so, or the
+        # bar seems to lie; the owner, 2026-11-24, on honest estimates)
+        extra = " (extra time: %s)" % ("parts left out" if placed < total else "near the top")
+    return ("Improving layout", "%s; up to %s left%s, %s" % (what, _duration(left), extra, esc),
+            min(1.0, seconds / budget))
 
 
 def _duration(s):

@@ -158,6 +158,11 @@ class Job:
         self.log = []
         self.phase = 'greedy'
         self.progress = (0, len(self.copies))      # (placed, total) while the first layout is built
+        # what the job is doing, for the progress shown to the user (read from another thread by the
+        # worker while a long step runs): (key, done, total); keys 'prepare', 'analyze' (done of
+        # total steps: one per kind of part, then the simple layouts), 'stacks', 'packing' (parts
+        # placed of all), then the phases 'improving', 'compacting'
+        self.stage = ('prepare', 0, 1)
         self.cancel = False
         self.done = False
         self.version = 0                            # goes up whenever the best layout changes
@@ -255,6 +260,7 @@ class Job:
         group = self._stack_group()
         if group is None:
             return
+        self.stage = ('stacks', 0, 1)
         if self.s.flat_rules and self.s.flat_pair_weight and any(self._has_flat_faces(i) for i in range(len(self.parts))):
             return                  # (flat faces close together are what the print-quality rules avoid)
         t0 = self.elapsed
@@ -306,8 +312,10 @@ class Job:
             def face_cost(i, A):
                 m = self.parts[i].mesh
                 return quality.top_area(quality.flat_faces(m.verts, m.tris, A))[1]
+        def on_step(k, n):
+            self.stage = ('analyze', k, n)
         got = boxpack.pack(self.parts, self.copies, self.s.pack_lo, self.s.pack_hi, self.s.gap, self.s.wall_gap,
-                           face_cost=face_cost)
+                           face_cost=face_cost, on_step=on_step, allow_partial=True)
         if got is None:
             self.log.append('%6.1f s  boxes      not every part fits by its box (%.1f s)' % (self.elapsed, self.elapsed - t0))
             return
@@ -323,6 +331,12 @@ class Job:
         self._stacks = {'M': got['M'], 'height': got['height'], 'volume': vol,
                         'density': vol / (area * fill) if fill > 0 else None}
         self.version += 1
+        if got.get('partial'):
+            # not every part: a first layout to show (and to beat), and the search gets all its time
+            self.log.append('%6.1f s  boxes      %s: %d of %d parts, %.1f mm (%.1f s)'
+                            % (self.elapsed, got['what'], len(got['M']), len(self.copies), got['height'],
+                               self.elapsed - t0))
+            return
         self.log.append('%6.1f s  boxes      %s: all %d parts, %.1f mm (%.1f s)'
                         % (self.elapsed, got['what'], len(got['M']), got['height'], self.elapsed - t0))
         if self.budget is not None:
@@ -347,9 +361,13 @@ class Job:
             yield                   # (a layout to show; otherwise the first step places a part)
         for _ in work:
             yield
-            if getattr(self, '_stacks', None) is not None and self.budget is not None and self.elapsed >= self.budget:
+            if self._stacks_all() and self.budget is not None and self.elapsed >= self.budget:
                 work.close()        # (the search is only a second opinion here, and may run long)
                 return
+
+    def _stacks_all(self):
+        st = getattr(self, '_stacks', None)
+        return st is not None and len(st['M']) >= len(self.copies)
 
     def run(self, on_update=None, slice_s=0.25):
         """Until done (or cancelled); on_update(job) whenever the best
@@ -674,6 +692,7 @@ class Job:
                 return
             if count:
                 self.progress = (n, len(todo))
+                self.stage = ('packing', n, len(todo))
             t0 = time.perf_counter()
             best, why = self.g.place_one(lay.bucket, i, allowed.get(i))
             na = len(self.g.orients(i)) if allowed.get(i) is None else len(allowed[i])
@@ -686,6 +705,7 @@ class Job:
             yield
         if count:
             self.progress = (len(todo), len(todo))
+            self.stage = ('packing', len(todo), len(todo))
 
     def _settle(self, lay):
         """Let every part move down, back and left while it fits, lowest
@@ -965,6 +985,7 @@ class Job:
         try:
             for n, i in enumerate(big):
                 self.progress = (n, len(big) + 1)
+                self.stage = ("kinds", n, len(big) + 1)
                 ks = sorted(self._distinct(i), key=lambda k: (-self._z_extent(i, k), k))
                 ranks, limit = [], [None]
                 yield from self._probe(i, ks, ranks, limit)
@@ -1386,8 +1407,25 @@ class Job:
         return left
 
     # ------------------------------------------------------------ the work
+    def all_in(self):
+        """Whether a layout with every part in it is already at hand."""
+        st = getattr(self, '_stacks', None)
+        if st is not None and len(st['M']) >= len(self.copies):
+            return True
+        return self.best is not None and len(self.best) >= len(self.copies)
+
+    def stage_info(self):
+        """What the job is doing now: {'key', 'done', 'total', 'all_in'} (see `stage`); the phases
+        after the first layout come from `phase`."""
+        key, done, total = self.stage
+        if self.phase in ('improving', 'compacting'):
+            key, done, total = self.phase, 0, 0
+        return {'key': key, 'done': int(done), 'total': int(total), 'all_in': bool(self.all_in()),
+                'layout': getattr(self, '_stacks', None) is not None or self.best is not None}
+
     def _work(self):
         t_first = time.perf_counter()
+        self.stage = ('prepare', 0, 1)
         self.cur = self._fresh()
         self._lb = self.lower_bound()
         self._wall_turns()
@@ -1674,6 +1712,9 @@ class Job:
             for (i, c), M in sorted(st['M'].items()):
                 k = self._match(i, M[:3, :3])
                 res.placements.append(Placement(i, c, np.array(M), -1 if k is None else k, None))
+            for q in self.copies:
+                if q not in st['M']:
+                    res.unplaced.append((q[0], q[1], self.why.get(q, 'no room')))
             res.seconds, res.height, res.volume, res.density = self.elapsed, st['height'], st['volume'], st['density']
             res.log = list(self.log)
             return res
