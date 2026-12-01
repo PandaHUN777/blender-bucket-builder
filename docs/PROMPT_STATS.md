@@ -31,7 +31,7 @@ Little things the maintainer asked for or caught, what the status page shows. Co
 
 | Bugs found | UI tweaks | New features | Direction | Total |
 |---|---|---|---|---|
-| 20 | 36 | 38 | 51 | 145 |
+| 23 | 38 | 38 | 52 | 151 |
 
 ## Sessions
 
@@ -43,6 +43,7 @@ line counts once, in the session it came up in.
 |---|---|---|---|
 | 2026-11-30 | Claude Code (workstation), Opus 5.5, one of three parallel sessions sent by an orchestrating session (density plot, several buckets) | 1 | 6 |
 | 2026-11-30 (packer: box stage, progress) | Claude Code (workstation), Opus 5.5, sent by an orchestrating session | 1 | 4 |
+| 2026-11-30 | Claude Code (workstation), Opus 5.5, display and checks, sent by an orchestrating session | 1 | 6 |
 | 2026-11-23 to 26 | Claude Code (workstation), Opus 5.5, two sessions, sent by an orchestrating session | 2 | 20 |
 | 2026-11-14 to 18 | Claude Code (workstation), Opus 5.5, sent by an orchestrating session | 1 | 18 |
 | 2026-11-11 | Claude Code (workstation), Opus 5.5 | 1 | 5 |
@@ -61,6 +62,12 @@ What the owner decided, corrected, taught, tested or changed in scope that
 the work would not have done on its own, newest first. `docs/TALLY.md` has
 the detail.
 
+- 2026-11-30 [tested][bugs]: a deeper intersection switched the red display from painted surface to chunky voxels (#44).
+- 2026-11-30 [tested][bugs]: red covered surface merely near the other part, with specks far from the clash: red only inside, orange within the clearance (#44).
+- 2026-11-30 [ui]: intersection outlines and collision markers off by default, tint 0.25.
+- 2026-11-30 [ui]: the Display settings felt disorganized: group them Blender-style.
+- 2026-11-30 [tested][bugs]: flat face by a wall: a part far from the wall was named, a cube right at it was not.
+- 2026-11-30 [tested][direction]: a part clean in the 3D Print Toolbox had mesh warnings: they stay warnings, each with a fix the user can apply.
 - 2026-11-30 [feature][direction]: several buckets in one file, "let's try it", with the recommended model (collections side by side, a click on a part switches the bucket).
 - 2026-11-30 [ui]: label the layer density plot's X and Y axes, with units, on the plot.
 - 2026-11-30 [feature]: mark the plot's points that belong to the selected parts, if it costs nothing noticeable.

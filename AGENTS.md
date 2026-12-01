@@ -236,9 +236,21 @@ behind them, for whoever changes the code.
   queue, ahead of all refinement. Contact found by the sketch's dive
   (`touch`) proves a collision: a copy lying exactly on its original is red
   at once, without any search. Test: `live_budget_tests`.
-* **The hatched collision region** is the surface of both parts within a few
-  millimeters of the other (from the coarse traversal), not the triangles the
-  intersection curve crosses, which are an invisible sliver on dense meshes.
+* **The hatched collision region** is painted exactly once a problem's verdict
+  is final and nothing moves (`core/paint.py`, `World._pend_paint`, last in the
+  idle queue, a slice at a time): red = surface inside the other part (three-ray
+  parity at triangle centers), orange (`PairResult.near_a/_b`) = within the
+  clearance (exact point-to-surface distance), nothing else; large triangles are
+  split first, and nodes proven far from the other surface take one ray test.
+  Until then, and while dragging, the quick region from the coarse traversal is
+  drawn (surface within a few millimeters of the other part; boxes when it holds
+  more than `tri_cap` triangles). `World.paint = False` turns painting off.
+  Tests: `tests/test_paint.py`.
+* **Mesh warnings** (`monitor.mesh_health`, `metrics.topology`) count edges as
+  Blender does (boundary, more than two faces, two faces that disagree; the 3D
+  Print Toolbox's numbers); overlapping shells are not named. Each mesh row has
+  a Repair button (`bucketbuilder.repair_mesh`, `repair.py`), tested to clear
+  its warning in `blender_test.py`.
 * **Status badge "busy"** only waits for work that can change the verdict
   (unread parts, unsolved pairs), not for refinement or the periodic resync.
 * **The timer paces itself by what the user is doing** (`monitor._tick_scene`,
@@ -601,6 +613,12 @@ closed (built in 1.6.4). Benchmark results on the owner's own builds are local o
 interface is `bpy.app.driver_namespace["crosscut"]`, API_VERSION >= 1, `owner="bucket_builder"`, never
 `force`). Tested with a stand-in only (`tests/blender_report_test.py`); try it with Crosscut 0.24.0 in a
 window before releasing 1.6.11, then close #53.
+
+**2026-11-30 (unreleased, display and checks).** The owner's feedback of 11-30: collisions painted
+exactly (red inside, orange within the clearance, never boxes at rest; #44), the Display panel laid out
+like Viewport Overlays with outlines and collision markers off and tint 0.25, flat face by a wall only
+near and facing the wall (`quality.wall_faces`, `WALL_NEAR_MM`, `WALL_MIN_AREA_MM2`), mesh warnings
+with a Repair button each. Details in CHANGELOG (Unreleased) and DECISIONS.
 
 *Waiting on the owner:* mesh errors as a warning (now) or a failure; whether Netfabb trial
 results may be published (kept out of the repo until he says so himself); a hands-on test of 1.6.4 -

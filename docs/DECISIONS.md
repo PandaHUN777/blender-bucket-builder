@@ -319,6 +319,54 @@ check's badge is the progress (a ring that fills); the separate badge at the top
 build check is off. After a partial pack the badge says "N Parts Didn't Fit" until any packed part
 moves or the scene's objects change (`packing.didnt_fit`, a fingerprint of the packed parts' matrices).
 
+**Painting collisions exactly, when idle (2026-11-30, #44)**
+The owner found the red collision display chunky and inaccurate. It painted the surface of both
+parts within a few millimeters of the other (from tree nodes), so most of the red was merely near
+the other part, some of it well away from the clash; and it turned into boxes ("voxels") once that
+region held more triangles than the cap handed to the overlay (`TRI_CAP` 30000, less with many
+problems; 6000 while dragging), which is what a deep overlap of two dense parts does. Now
+`core/paint.py` classifies the surface once a problem's verdict is final and nothing moves
+(`World._pend_paint`, the last thing the idle steps do, a slice at a time): red where a triangle's
+center is inside the other part (majority of three rays), orange where it is within the clearance
+(exact point-to-surface distance; tree nodes wholly within or beyond are decided at once), nothing
+elsewhere. Triangles longer than half the clearance are split first, so coarse meshes paint as
+precisely as fine ones. Nodes of 32 triangles proven farther than the clearance from the other
+surface are wholly inside or outside and take one ray test. Checked against Blender's BVHTree on
+real parts (local) and in `tests/test_paint.py` on spheres and boxes: every red triangle inside,
+every orange one within the clearance. Cost on two parts of a few hundred thousand triangles: about
+a second of background work for a light overlap, a few seconds for a deep one. **The tradeoff:**
+while a part moves the quick region (which may still show boxes for a deep overlap) is drawn,
+because classifying 100 k+ triangles per step would stop the drag following the mouse; the paint
+follows when the part is let go. A gap under the collision distance without a cut gets no red
+(nothing is inside), and a side with nothing classified keeps the quick patch, so a warning is
+never drawn as nothing.
+
+**Mesh warnings come with a repair, and count like Blender (2026-11-30, #29)**
+The owner: a part that checks clean in the 3D Print Toolbox was named here; these stay warnings,
+but each must come with a fix the user can apply. The Toolbox (1.5.0) Solid check counts
+non-manifold edges (one face, or more than two) and "bad contiguous" edges (two faces that
+disagree); its separate Intersections check lists faces that cut each other, which is where
+overlapping shells show up. We counted a flipped direction on edges with three or more faces as
+well, so our number was larger, and we named overlapping shells, which the Solid check does not:
+after the Toolbox's Make Manifold its Solid check was clean and ours still said "shells overlapping".
+Now `metrics.topology` uses Blender's definitions exactly (it agreed with the Toolbox on every count
+tried), overlapping shells are not a warning (they print as one solid in powder-bed fusion, and
+Blender's own self-union, Intersect (Boolean), left a real part far less clean with the Exact solver
+and did nothing with the Float one, so no fix could be offered), and each mesh row has a Repair
+button (`repair.py`): Apply Scale (inside out from a negative scale), Union Shells (shells touching,
+followed by Make Manifold: an edge contact stays non-manifold after a union), Make Manifold (the
+Toolbox's steps: delete loose geometry and interior faces, merge by distance, fill holes until
+nothing changes), Recalculate Outside. Each is tested to clear its warning (`tests/blender_test.py`).
+Shells touching stay a warning: an STL export welds them into non-manifold edges.
+
+**Flat face by a wall means near and facing the wall (2026-11-30)**
+The owner's test file: a face parallel to a wall but far from it was named, a smaller face right at
+the wall was not (under the 50 x 50 mm area of the other face rules). In the Problems list and the
+Build Report PQ-06 is now a face within 10 degrees of parallel to a side wall, facing it, with its
+center closer than `WALL_NEAR_MM` (10, assumed) and an area from `WALL_MIN_AREA_MM2` (1000,
+assumed). The packer's soft goal (turn parts so no large face is parallel to a wall anywhere) is
+unchanged; whether it should care about distance too is open.
+
 ## Tried and abandoned
 
 **Hiding the snap wireframe**

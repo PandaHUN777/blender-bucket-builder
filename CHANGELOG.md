@@ -5,6 +5,20 @@ before 1.6.4 are in `AGENTS.md` ("Working notes: state") and the GitHub releases
 
 ## Unreleased
 
+* **Collisions are painted where they really are** (#44): once the parts stop moving, red hatching
+  (now the same style as the out-of-volume hatching) covers only the surface of each part that is
+  inside the other, orange the surface within the clearance, and nothing else. It never turns into
+  boxes however deep the overlap; large triangles of coarse meshes are split so the paint follows
+  the overlap. While a part is being dragged the quick preview of before is shown.
+* **Display settings** laid out like Blender's Viewport Overlays: Viewport, Collisions and Clearance
+  check boxes, then Style and Colors (now with the Print Quality color). Intersection outlines and
+  collision markers are off, and the tint 0.25, in new scenes and new installs.
+* **Flat face by a wall** (PQ-06 in the Problems list and Build Report): only a face that faces a side
+  wall within 10 mm counts, from 1000 mm2 (about 32 x 32 mm). A face parallel to a wall far from it
+  is no longer named; a smaller face right at the wall now is.
+* **Mesh check:** edges are counted as Blender and the 3D Print Toolbox count them; overlapping shells
+  are no longer a warning (they print as one solid). Every mesh warning has a Repair button in its
+  row (Apply Scale, Union Shells, Make Manifold, Recalculate Outside, as needed; one undo step).
 * **Several buckets in one file (#55):** New Bucket and Duplicate Bucket at the top of the Bucket Builder
   panel make a second bucket beside the first, as a collection with its own printer and build volume
   (Duplicate copies the parts too). Once there are two, a list shows them; the highlighted bucket is the
