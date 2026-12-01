@@ -12,6 +12,7 @@ import math
 import numpy as np
 
 MAX_NORMALS = 400        # hull face directions tried for the smallest box
+BOUND_BATCH = 24         # directions measured at a time, from the lowest bound up
 EXTREME_BLOCK = 16384    # points per block in _extremes
 
 
@@ -26,6 +27,16 @@ def _extremes(points, n=600):
     pts = points
     if len(pts) > 200000:
         pts = pts[np.random.default_rng(0).choice(len(pts), 200000, replace=False)]
+    pts = np.ascontiguousarray(pts, dtype=np.float64)
+    try:
+        from .native import extremes as _native
+        got = _native(pts, d)
+    except ImportError:
+        got = None
+    if got is not None:
+        return pts[np.unique(np.concatenate(got))]
+    if len(pts) >= CELL_MIN_POINTS:
+        return pts[_extreme_index_cells(pts, d)]
     # by blocks, directions in rows: a reduction along contiguous rows, and no (points x directions)
     # matrix of a gigabyte (2026-11-30: 2.3 s -> 0.2 s on a part of 1 M vertices)
     best_hi = np.full(n, -np.inf)
@@ -34,7 +45,8 @@ def _extremes(points, n=600):
     arg_lo = np.zeros(n, np.int64)
     rows = np.arange(n)
     for s in range(0, len(pts), EXTREME_BLOCK):
-        pr = d @ pts[s:s + EXTREME_BLOCK].T
+        b = pts[s:s + EXTREME_BLOCK]
+        pr = _dots(d, b[:, 0], b[:, 1], b[:, 2], outer=True)
         a, b = pr.argmax(axis=1), pr.argmin(axis=1)
         va, vb = pr[rows, a], pr[rows, b]
         up, dn = va > best_hi, vb < best_lo          # (strictly: ties keep the first point, as argmax)
@@ -42,6 +54,105 @@ def _extremes(points, n=600):
         best_lo[dn], arg_lo[dn] = vb[dn], b[dn] + s
     idx = np.unique(np.concatenate([arg_hi, arg_lo]))
     return pts[idx]
+
+
+CELL_MIN_POINTS = 20000  # from this many points, the extremes are found cell by cell (_extreme_index_cells)
+
+
+def _dots(d, x, y, z, outer=False):
+    """d . (x, y, z) summed left to right, as the compiled bb_extremes does (not a matrix product,
+    whose order of sums is BLAS's), so that NumPy and the library pick the same points."""
+    if outer:
+        return d[:, :1] * x[None, :] + d[:, 1:2] * y[None, :] + d[:, 2:] * z[None, :]
+    return d[:, 0] * x + d[:, 1] * y + d[:, 2] * z
+
+
+def _cells(pts, lo, span, res, parent=None):
+    """Points sorted into a res^3 grid: (order, starts, counts, box min, box max) per occupied cell.
+    With ``parent`` (cell ids of a coarser grid), cells are sorted within their parent first."""
+    q = np.minimum((pts - lo) * (res / span), res - 1).astype(np.int64)
+    cid = (q[:, 0] * res + q[:, 1]) * res + q[:, 2]
+    if parent is not None:
+        cid = parent * (res ** 3) + cid
+    order = np.argsort(cid, kind='stable')
+    cs = cid[order]
+    starts = np.r_[0, np.nonzero(np.diff(cs))[0] + 1]
+    counts = np.diff(np.r_[starts, len(pts)])
+    ps = pts[order]
+    return order, cs, starts, counts, np.minimum.reduceat(ps, starts, axis=0), np.maximum.reduceat(ps, starts, axis=0)
+
+
+def _expand(starts, counts):
+    """For runs (start, count): (run index of each element, element index)."""
+    tot = int(counts.sum())
+    run = np.repeat(np.arange(len(counts)), counts)
+    return run, np.repeat(starts - np.r_[0, np.cumsum(counts)[:-1]], counts) + np.arange(tot)
+
+
+def _extreme_index_cells(pts, d):
+    """The indices of the points furthest out along each direction of ``d`` and against it, as
+    `_extremes` finds them over every point, from far fewer products (2026-11-30: the products of
+    every point with every direction were most of a smallest box's time, 0.5 s for 170 k points).
+    The points are sorted into coarse cells, each split into finer ones; a cell's box bounds what
+    any of its points can reach along a direction, so per direction only the coarse cells, then the
+    fine cells in them, that can reach past a point already known are searched."""
+    m = len(pts)
+    lo = pts.min(axis=0)
+    span = np.maximum(pts.max(axis=0) - lo, 1e-30)
+    eps = 1e-9 * float(span.max())
+    rc = int(np.clip(round((m / 300.0) ** (1.0 / 3.0)), 3, 24))
+    q = np.minimum((pts - lo) * (rc / span), rc - 1).astype(np.int64)
+    coarse = (q[:, 0] * rc + q[:, 1]) * rc + q[:, 2]
+    order, cs, starts, counts, bmin, bmax = _cells(pts, lo, span, 4 * rc, parent=coarse)
+    ps = pts[order]
+    par = cs[starts] // ((4 * rc) ** 3)                  # each fine cell's coarse cell (fine cells sorted by it)
+    pstart = np.r_[0, np.nonzero(np.diff(par))[0] + 1]   # the fine cells of each occupied coarse cell
+    pcount = np.diff(np.r_[pstart, len(par)])
+    cmin = np.minimum.reduceat(bmin, pstart, axis=0)
+    cmax = np.maximum.reduceat(bmax, pstart, axis=0)
+    fctr, fhalf = 0.5 * (bmin + bmax), 0.5 * (bmax - bmin)
+    ad = np.abs(d)
+    # a real point near each coarse cell's outside: the far ends of its fine cells' boxes are not
+    # points, so take the point of each coarse cell furthest along each axis
+    cell_of = np.repeat(np.arange(len(pstart)), np.add.reduceat(counts, pstart))
+    reps = []
+    for b, f in ((cmin, np.minimum), (cmax, np.maximum)):
+        for a in range(3):
+            hit = np.nonzero(ps[:, a] == b[cell_of, a])[0]
+            _, first = np.unique(cell_of[hit], return_index=True)
+            reps.append(hit[first])
+    reps = ps[np.unique(np.concatenate(reps))]
+    c_up = d @ (0.5 * (cmin + cmax)).T
+    c_reach = ad @ (0.5 * (cmax - cmin)).T
+    r_proj = d @ reps.T
+    out = []
+    big = np.iinfo(np.int64).max
+    for sign in (1.0, -1.0):
+        low = (sign * r_proj).max(axis=1)
+        di, ci = np.nonzero(sign * c_up + c_reach >= low[:, None] - eps)      # (direction, coarse cell)
+        run, fi = _expand(pstart[ci], pcount[ci])                             # its fine cells
+        fd = di[run]
+        up = sign * np.einsum('ij,ij->i', d[fd], fctr[fi]) + np.einsum('ij,ij->i', ad[fd], fhalf[fi])
+        keep = up >= low[fd] - eps
+        fd, fi, up = fd[keep], fi[keep], up[keep]
+        # a tighter known point: the points of each direction's most promising fine cell
+        fb = np.r_[0, np.nonzero(np.diff(fd))[0] + 1]
+        seg = np.repeat(np.arange(len(fb)), np.diff(np.r_[fb, len(fd)]))
+        top = np.nonzero(up >= np.maximum.reduceat(up, fb)[seg])[0]
+        top = top[np.r_[True, np.diff(fd[top]) != 0]]
+        run, idx = _expand(starts[fi[top]], counts[fi[top]])
+        np.maximum.at(low, fd[top][run], sign * _dots(d[fd[top][run]], ps[idx, 0], ps[idx, 1], ps[idx, 2]))
+        keep = up >= low[fd] - eps
+        fd, fi = fd[keep], fi[keep]
+        run, idx = _expand(starts[fi], counts[fi])                            # their points
+        dd = fd[run]
+        val = sign * _dots(d[dd], ps[idx, 0], ps[idx, 1], ps[idx, 2])
+        bounds = np.r_[0, np.nonzero(np.diff(dd))[0] + 1]
+        best = np.maximum.reduceat(val, bounds)
+        seg = np.repeat(np.arange(len(bounds)), np.diff(np.r_[bounds, len(dd)]))
+        # (ties: the first point, as argmax does)
+        out.append(np.minimum.reduceat(np.where(val >= best[seg], order[idx], big), bounds))
+    return np.unique(np.concatenate(out))
 
 
 def _hull(points, faces=False):
@@ -67,6 +178,13 @@ def _hull_core(pts, with_faces=False):
     if abs(float((pts[i3] - pts[i0]) @ nrm0)) <= eps * float(np.linalg.norm(nrm0)):
         raise ValueError("the part is flat")
     inside = pts[[i0, i1, i2, i3]].mean(axis=0)
+    try:
+        from .native import hull as _native
+        got = _native(pts, (i0, i1, i2, i3), inside, eps)
+    except ImportError:
+        got = None
+    if got is not None:
+        return _hull_result(pts, got[0], got[1], with_faces)
     # faces as rows of arrays (a removed face is marked dead), so that which faces a point sees is
     # one product, not a Python loop over every face (2026-11-30: 1.2 s -> 0.2 s); the faces kept,
     # and their order, are those of the list this replaced
@@ -113,7 +231,8 @@ def _hull_core(pts, with_faces=False):
             continue
         q = pts[p]
         m = count[0]
-        seen = np.nonzero(alive[:m] & (N[:m] @ q - C[:m] > eps))[0]
+        # (summed left to right, as the compiled hull does: not BLAS's order)
+        seen = np.nonzero(alive[:m] & ((N[:m, 0] * q[0] + N[:m, 1] * q[1] + N[:m, 2] * q[2]) - C[:m] > eps))[0]
         if not len(seen):
             continue
         edges = {}
@@ -127,8 +246,10 @@ def _hull_core(pts, with_faces=False):
         for a, b in edges:
             add(a, b, p)
     keep = np.nonzero(alive[:count[0]])[0]
-    nrm = N[keep].copy()
-    tri = F[keep].copy()
+    return _hull_result(pts, F[keep].copy(), N[keep].copy(), with_faces)
+
+
+def _hull_result(pts, tri, nrm, with_faces):
     area = 0.5 * np.linalg.norm(np.cross(pts[tri[:, 1]] - pts[tri[:, 0]], pts[tri[:, 2]] - pts[tri[:, 0]]), axis=1)
     used = np.unique(tri)
     if with_faces:
@@ -136,28 +257,44 @@ def _hull_core(pts, with_faces=False):
     return pts[used], nrm, area
 
 
+_CORNERS = {}
+
+
+def _corners(tri):
+    """The triangles' corners sorted by vertex: (order, sorted vertex, start of each vertex's run),
+    kept for the last mesh (`_silhouettes` is asked for it batch after batch)."""
+    key = (id(tri), tri.shape)
+    got = _CORNERS.get(key)
+    if got is None or got[0] is not tri:
+        v = tri.ravel()
+        order = np.argsort(v, kind='stable')
+        vs = v[order]
+        got = (tri, order, vs, np.r_[0, np.nonzero(np.diff(vs))[0] + 1])
+        _CORNERS.clear()
+        _CORNERS[key] = got
+    return got[1:]
+
+
 def _silhouettes(nrm, tri, k, dirs, tol=1e-9):
     """(k, directions) bool: the hull vertices on the outline seen along each direction (a face
     on each side of it). A rectangle around the shadow only ever touches those, so the angle
     search can skip the rest (the same areas, from a tenth of the points)."""
     s = nrm @ np.asarray(dirs).T
-    v = tri.ravel()
-    order = np.argsort(v, kind='stable')
-    vs = v[order]
-    starts = np.r_[0, np.nonzero(np.diff(vs))[0] + 1]
-    vals = s[order // 3]
-    mn = np.minimum.reduceat(vals, starts, axis=0)
-    mx = np.maximum.reduceat(vals, starts, axis=0)
+    order, vs, starts = _corners(tri)
+    vals = np.ascontiguousarray(s.T[:, order // 3])         # (directions in rows: contiguous reductions)
+    mn = np.minimum.reduceat(vals, starts, axis=1)
+    mx = np.maximum.reduceat(vals, starts, axis=1)
     out = np.zeros((k, len(dirs)), bool)
-    out[vs[starts]] = (mn <= tol) & (mx >= -tol)
+    out[vs[starts]] = ((mn <= tol) & (mx >= -tol)).T
     return out
 
 
 def _directions(nrm, area, limit):
     """Distinct directions among face normals (to about a degree), the ones
     with the most area first."""
-    key = np.round(nrm * 60.0).astype(np.int64)
-    _, inv = np.unique(key, axis=0, return_inverse=True)
+    key = np.round(nrm * 60.0).astype(np.int64) + 64
+    # (one integer per row, in the order np.unique(axis=0) sorts the rows, and far quicker)
+    _, inv = np.unique((key[:, 0] * 256 + key[:, 1]) * 256 + key[:, 2], return_inverse=True)
     inv = inv.ravel()
     tot = np.bincount(inv, weights=area)
     vec = np.stack([np.bincount(inv, weights=area * nrm[:, c]) for c in range(3)], axis=1)
@@ -203,7 +340,7 @@ def _frame(n, hv):
 def rotation_min_height(points):
     """A rotation (3, 3) that makes the part as low as possible: a face of its
     hull on the floor, and its footprint turned to the smallest rectangle."""
-    hv, nrm, area = _hull(points)
+    hv, nrm, area = hull(points)
     dirs, _ = _directions(nrm, area, 100000)
     proj = hv @ dirs.T
     width = proj.max(axis=0) - proj.min(axis=0)
@@ -218,20 +355,25 @@ _CACHE = {}
 _CACHE_SIZE = 16
 
 
-def _key(points, tag):
+def _digest(points):
     import hashlib
     a = np.ascontiguousarray(points, dtype=np.float64)
-    return (tag, a.shape, hashlib.sha1(a.data).hexdigest())
+    return (a.shape, hashlib.sha1(a.data).hexdigest())
+
+
+def _key(points, tag, digest=None):
+    return (tag,) + (digest or _digest(points))
 
 
 def rotation_min_volume(points):
     """A rotation that makes the part's bounding box smallest; of its three
     sides the shortest is put upright (lowest too).  Remembered for the last
     few point sets (the box pass and the search's frames ask for the same part)."""
-    key = _key(points, 'vol')
+    digest = _digest(points)
+    key = _key(points, 'vol', digest)
     got = _CACHE.get(key)
     if got is None:
-        got = _rotation_min_volume(points)
+        got = _rotation_min_volume(points, digest)
         if len(_CACHE) >= _CACHE_SIZE:
             _CACHE.pop(next(iter(_CACHE)))
         _CACHE[key] = got
@@ -243,8 +385,8 @@ def hull(points):
     return _hull_faces(points)[:3]
 
 
-def _hull_faces(points):
-    key = _key(points, 'hull')
+def _hull_faces(points, digest=None):
+    key = _key(points, 'hull', digest)
     got = _CACHE.get(key)
     if got is None:
         got = _hull(points, faces=True)
@@ -254,19 +396,83 @@ def _hull_faces(points):
     return got
 
 
-def _rotation_min_volume(points):
-    hv, nrm, area, tri = _hull_faces(points)
+def _bases(N):
+    """`_basis` for every row of N: (U, V)."""
+    A = np.where((np.abs(N[:, 0]) < 0.9)[:, None], np.array([1.0, 0.0, 0.0]), np.array([0.0, 1.0, 0.0]))
+    U = np.cross(A, N)
+    U /= np.linalg.norm(U, axis=1)[:, None]
+    return U, np.cross(N, U)
+
+
+def _frames(dirs, hv, sil, group=64):
+    """`_frame` for every direction at once, each on its silhouette's points: (k, 3, 3). The same
+    sums in the same order, so the same frames (2026-11-30: 400 calls were a quarter of a smallest
+    box's time)."""
+    U, V = _bases(dirs)
+    out = np.empty((len(dirs), 3, 3))
+    A1 = np.linspace(0.0, 0.5 * math.pi, 91)
+    A2 = np.linspace(-math.radians(1.0), math.radians(1.0), 81)
+    cnt = sil.sum(axis=0)
+    by_size = np.argsort(cnt, kind='stable')            # (groups of like sizes: little padding)
+    for g in range(0, len(dirs), group):
+        js = by_size[g:g + group]
+        k = int(cnt[js].max())
+        # each direction's silhouette points, padded with its first one (it changes no max or min)
+        idx = np.zeros((len(js), k), np.int64)
+        for r, j in enumerate(js):
+            w = np.flatnonzero(sil[:, j])
+            idx[r, :len(w)] = w
+            idx[r, len(w):] = w[0]
+        P = hv[idx]                                          # (g, k, 3)
+        px = np.einsum('gkc,gc->gk', P, U[js], optimize=False)[..., None]
+        py = np.einsum('gkc,gc->gk', P, V[js], optimize=False)[..., None]
+
+        def areas(ang):                                      # ang (g, a)
+            c, s_ = np.cos(ang)[:, None, :], np.sin(ang)[:, None, :]
+            x = px * c + py * s_
+            y = -px * s_ + py * c
+            return (x.max(axis=1) - x.min(axis=1)) * (y.max(axis=1) - y.min(axis=1))
+        a1 = np.broadcast_to(A1, (len(js), len(A1)))
+        best = A1[np.argmin(areas(a1), axis=1)]
+        a2 = best[:, None] + A2[None, :]
+        ang = a2[np.arange(len(js)), np.argmin(areas(a2), axis=1)]
+        c, s_ = np.cos(ang)[:, None], np.sin(ang)[:, None]
+        out[js, 0] = c * U[js] + s_ * V[js]
+        out[js, 1] = -s_ * U[js] + c * V[js]
+        out[js, 2] = dirs[js]
+    return out
+
+
+def _rotation_min_volume(points, digest=None):
+    hv, nrm, area, tri = _hull_faces(points, digest)
     dirs, _ = _directions(nrm, area, MAX_NORMALS)
-    sil = _silhouettes(nrm, tri, len(hv), dirs)
+    # A box on direction n is at least the hull's width along n times the area of its shadow (the
+    # rectangle holds the shadow): directions are measured from the lowest such bound up, and the
+    # rest skipped once their bound passes the best box found. The same box as measuring them all,
+    # for a fraction of the work (2026-11-30).
+    proj = hv @ dirs.T
+    lower = (proj.max(axis=0) - proj.min(axis=0)) * (0.5 * np.abs(nrm @ dirs.T).T @ area)
+    order = np.argsort(lower, kind='stable')
+    vols = np.full(len(dirs), np.inf)
+    Fs = np.zeros((len(dirs), 3, 3))
+    exts = np.zeros((len(dirs), 3))
+    done = 0
+    while done < len(dirs):
+        if np.isfinite(vols).any() and lower[order[done]] > vols.min() * (1.0 + 1e-9):
+            break
+        js = order[done:done + BOUND_BATCH]
+        done += len(js)
+        sil = _silhouettes(nrm, tri, len(hv), dirs[js])
+        F = _frames(dirs[js], hv, sil)
+        p = np.matmul(hv[None], F.transpose(0, 2, 1))       # (as hv @ F.T for each)
+        e = p.max(axis=1) - p.min(axis=1)
+        Fs[js], exts[js], vols[js] = F, e, e.prod(axis=1)
     best = None
-    for j, n in enumerate(dirs):
-        F = _frame(n, hv[sil[:, j]])
-        p = hv @ F.T
-        ext = p.max(axis=0) - p.min(axis=0)
-        vol = float(ext.prod())
-        if best is None or vol < best[0] - 1e-12 * vol:
-            best = (vol, F, ext)
-    _, F, ext = best
+    for j in range(len(dirs)):                               # (the first of near ties, as before)
+        vol = float(vols[j])
+        if np.isfinite(vol) and (best is None or vol < best[0] - 1e-12 * vol):
+            best = (vol, j)
+    F, ext = Fs[best[1]].copy(), exts[best[1]]
     order = np.argsort(-ext)      # longest along X, shortest along Z
     F = F[order]
     if np.linalg.det(F) < 0.0:

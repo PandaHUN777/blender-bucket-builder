@@ -214,6 +214,30 @@ class BUCKETBUILDER_OT_drop_to_floor(_PartsOperator, Operator):
         return {'FINISHED'}
 
 
+def min_volume_turn(obj, depsgraph):
+    """(world rotation to the part's smallest box, its world vertices). Worked out on the mesh's own
+    coordinates when the object is only turned and evenly scaled, so copies and instances of one
+    mesh, however placed, share one result (minbox remembers the last few meshes)."""
+    ob = obj.evaluated_get(depsgraph)
+    me = ob.to_mesh()
+    try:
+        n = len(me.vertices)
+        co = np.empty(n * 3, dtype=np.float64)
+        me.vertices.foreach_get('co', co)
+        co = co.reshape(n, 3)
+    finally:
+        ob.to_mesh_clear()
+    M = np.array(obj.matrix_world, dtype=np.float64)
+    A = M[:3, :3]
+    world = co @ A.T + M[:3, 3]
+    s = float(np.cbrt(np.linalg.det(A))) if np.linalg.det(A) > 0 else 0.0
+    if s > 0 and np.allclose(A.T @ A, (s * s) * np.eye(3), rtol=0.0, atol=1e-5 * s * s):
+        # (an even scale changes no box's shape: the mesh's own coordinates as they are, so the
+        # memo matches whatever the copy's scale and turn)
+        return rotation_min_volume(co) @ (A / s).T, world
+    return rotation_min_volume(world), world
+
+
 class BUCKETBUILDER_OT_minimize_box(_PartsOperator, Operator):
     """Turn each selected part so that its bounding box is as small as it can be (the shortest side upright)"""
     bl_idname = "bucketbuilder.minimize_box"
@@ -221,8 +245,8 @@ class BUCKETBUILDER_OT_minimize_box(_PartsOperator, Operator):
 
     def execute(self, context):
         def turn(obj, dg):
-            pts, _ = _world_mesh(obj, dg)
-            _turn(obj, rotation_min_volume(pts), pts)
+            R, pts = min_volume_turn(obj, dg)
+            _turn(obj, R, pts)
 
         n = self.run(context, turn)
         self.report({'INFO'}, f"{n} part(s) turned to their smallest box")

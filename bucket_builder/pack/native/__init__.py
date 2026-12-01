@@ -37,8 +37,14 @@ def _load():
     L.bb_mark_boxes_turned.argtypes = [P, P, P, P, P, ctypes.c_int64, P, P, P, ctypes.c_double]
     L.bb_outside.argtypes = [P, P, P]
     L.bb_outside.restype = ctypes.c_int
-    if L.bb_version() == 2:
+    v = L.bb_version()
+    if v >= 3:
+        L.bb_extremes.argtypes = [P, ctypes.c_int64, P, ctypes.c_int64, P, P]
+        L.bb_hull.argtypes = [P, ctypes.c_int64, P, P, ctypes.c_double, P, P, ctypes.c_int64]
+        L.bb_hull.restype = ctypes.c_int64
+    if v >= 2:
         lib = L
+        lib.has_extremes = v >= 3
 
 
 _load()
@@ -104,3 +110,32 @@ def outside(blocked):
     if lib.bb_outside(_p(b.view(np.uint8)), _p(out.view(np.uint8)), _p(_dims(b))) != 0:
         raise MemoryError('flood fill')
     return out
+
+
+def extremes(points, dirs):
+    """(furthest along, furthest against) each direction: point indices, as minbox._extremes finds
+    them (the first point on a tie). None without a library that has it."""
+    if lib is None or not getattr(lib, 'has_extremes', False):
+        return None
+    p, d = _f64(points), _f64(dirs)
+    hi = np.zeros(len(d), np.int64)
+    lo = np.zeros(len(d), np.int64)
+    lib.bb_extremes(_p(p), len(p), _p(d), len(d), _p(hi), _p(lo))
+    return hi, lo
+
+
+def hull(points, init, inside, eps):
+    """minbox._hull_core's faces and normals (the same, in the same order), or None without a
+    library that has it."""
+    if lib is None or not getattr(lib, 'has_extremes', False):
+        return None
+    p = _f64(points)
+    ini = np.ascontiguousarray(init, dtype=np.int64)
+    ins = _f64(inside)
+    cap = 2 * len(p) + 8
+    F = np.zeros((cap, 3), np.int64)
+    N = np.zeros((cap, 3))
+    n = lib.bb_hull(_p(p), len(p), _p(ini), _p(ins), float(eps), _p(F), _p(N), cap)
+    if n < 0:
+        return None
+    return F[:n], N[:n]
