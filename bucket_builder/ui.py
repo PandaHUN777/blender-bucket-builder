@@ -465,9 +465,17 @@ class BUCKETBUILDER_PT_report(_Base, Panel):
         # the two switches of what the report marks, together at the top (the owner, 2026-11-30)
         col = layout.column(align=True)
         col.prop(st, "show_pq")
-        sub = col.row()
-        sub.active = bool(ops.dense_bands(context.scene))
+        bands = ops.dense_bands(context.scene)
+        sub = col.row(align=True)
+        sub.active = bool(bands)
         sub.prop(st, "show_dense")
+        if bands and st.show_dense:
+            # step through the bands, the Crosscut section with them (#53; the owner, 2026-11-30)
+            step = sub.row(align=True)
+            step.alignment = 'RIGHT'
+            step.operator("bucketbuilder.dense_band_step", text="", icon='TRIA_LEFT').direction = -1
+            step.label(text="%d / %d" % (min(st.dense_band, len(bands) - 1) + 1, len(bands)))
+            step.operator("bucketbuilder.dense_band_step", text="", icon='TRIA_RIGHT').direction = 1
         mon = monitor.get(context.scene)
         if not (st.detect_collisions or st.monitor_volume) or mon is None:
             col = layout.column(align=True)

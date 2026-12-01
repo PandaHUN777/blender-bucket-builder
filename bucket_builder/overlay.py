@@ -794,6 +794,12 @@ def _draw_dense(mon, st, shaders, viewport, ui):
     flat.bind()
     flat.uniform_float("color", (1.0, 0.55, 0.1, 0.12))
     batch_for_shader(flat, 'TRIS', {"pos": v}, indices=idx).draw(flat)
+    # the band the arrows are at, a little stronger (the others stay as they were)
+    if len(bands) > 1:
+        cur = min(getattr(st, 'dense_band', 0), len(bands) - 1)
+        flat.uniform_float("color", (1.0, 0.55, 0.1, 0.14))
+        batch_for_shader(flat, 'TRIS', {"pos": v[8 * cur:8 * cur + 8]},
+                         indices=[(a, b, c) for a, b, c in faces]).draw(flat)
 
 
 def _draw_buckets(mon, st, shaders, viewport, ui, col_v, bias):

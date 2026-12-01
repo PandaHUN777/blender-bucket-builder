@@ -211,6 +211,10 @@ def main():
     plates = [add_cube('Dense-%d' % i, (30 + 45 * (i % 6), 30 + 45 * (i // 6), 2.5)) for i in range(24)]
     for o in plates:
         o.scale = (1.0, 1.0, 0.125)                 # (40 x 40 x 5 mm)
+    shelf = [add_cube('Shelf-%d' % i, (30 + 45 * (i % 6), 30 + 45 * (i // 6), 120.0)) for i in range(12)]
+    for o in shelf:
+        o.scale = (1.0, 1.0, 0.125)                 # (a second, thinner dense band higher up)
+    plates += shelf
     tall = add_cube('Tall', (330, 250, 100))
     tall.scale = (0.25, 0.25, 5.0)                  # (10 x 10 x 200 mm)
     update()
@@ -249,6 +253,20 @@ def main():
         st.show_dense = False
         check(calls == [('set', round((z0 + z1) / 2, 3), 'bucket_builder', False), ('clear', 'bucket_builder')],
               'a Crosscut section through the densest band, never forced, and given back', calls)
+        # the arrows step through the bands, the section with them (#53; the owner, 2026-11-30)
+        check(len(bands) >= 2, 'two dense bands', bands)
+        del calls[:]
+        bpy.ops.bucketbuilder.dense_band_step(direction=1)
+        check(st.show_dense and st.dense_band == 0, 'the first press turns the bands on, at the densest',
+              st.dense_band)
+        bpy.ops.bucketbuilder.dense_band_step(direction=1)
+        z0, z1 = bands[1]
+        check(st.dense_band == 1 and calls[-1] == ('set', round((z0 + z1) / 2, 3), 'bucket_builder', False),
+              'the next press moves the section to the next band', calls)
+        bpy.ops.bucketbuilder.dense_band_step(direction=-1)
+        bpy.ops.bucketbuilder.dense_band_step(direction=-1)
+        check(st.dense_band == len(bands) - 1, 'and the previous one wraps round', st.dense_band)
+        st.show_dense = False
     finally:
         del bpy.app.driver_namespace['crosscut']
     for o in plates + [tall]:

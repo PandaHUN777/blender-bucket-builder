@@ -1289,11 +1289,50 @@ def crosscut_dense(scene):
         i1 = max(i0 + 1, int(round((band[1] - lo[2]) * k / res.band)))
         return float(np.max(res.layer_density[i0:i1]))
 
-    z0, z1 = max(bands, key=peak)
+    st = props.settings(scene)
+    st.dense_band = max(range(len(bands)), key=lambda i: peak(bands[i]))
+    return crosscut_band(scene, bands[st.dense_band])
+
+
+def crosscut_band(scene, band):
+    """Crosscut's section through the middle of one band; True if it is up."""
+    api = crosscut()
+    if api is None:
+        return False
+    z0, z1 = band
     try:
         return bool(api.set_section((z0 + z1) * 0.5, normal=(0.0, 0.0, 1.0), owner=CROSSCUT_OWNER, scene=scene))
     except Exception:                                   # noqa: BLE001
         return False
+
+
+class BUCKETBUILDER_OT_dense_band_step(Operator):
+    """Go to the previous or next band of dense layers (with Crosscut, the section moves to it)"""
+    bl_idname = "bucketbuilder.dense_band_step"
+    bl_label = "Dense Band"
+
+    direction: IntProperty(default=1, options={'SKIP_SAVE'})
+
+    @classmethod
+    def description(cls, context, properties):
+        return "Previous band of dense layers" if properties.direction < 0 else "Next band of dense layers"
+
+    def execute(self, context):
+        bands = dense_bands(context.scene)
+        if not bands:
+            self.report({'INFO'}, "No dense layers")
+            return {'CANCELLED'}
+        st = props.settings(context.scene)
+        if not st.show_dense:
+            st.show_dense = True               # (its update starts at the densest band)
+            st.dense_band = min(st.dense_band, len(bands) - 1)
+            monitor.tag_redraw_all()
+            return {'FINISHED'}
+        st.dense_band = (min(st.dense_band, len(bands) - 1) + self.direction) % len(bands)
+        if crosscut() is not None and not crosscut_band(context.scene, bands[st.dense_band]):
+            self.report({'INFO'}, "Crosscut is showing your own section: turn it off to see the band cut")
+        monitor.tag_redraw_all()
+        return {'FINISHED'}
 
 
 class BUCKETBUILDER_OT_density_view(Operator):
@@ -1328,6 +1367,7 @@ class BUCKETBUILDER_OT_density_view(Operator):
 
 CLASSES = (
     BUCKETBUILDER_OT_density_view,
+    BUCKETBUILDER_OT_dense_band_step,
     BUCKETBUILDER_OT_fix_scale,
     BUCKETBUILDER_OT_move_inside,
     BUCKETBUILDER_OT_focus_problem,

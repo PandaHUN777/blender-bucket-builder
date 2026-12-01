@@ -456,6 +456,7 @@ class BucketBuilderSettings(PropertyGroup):
         description="Mark the bands of dense layers (the orange dots of the layer density) in the viewport. "
                     "With Crosscut, also cut the build through the densest band",
         default=False, update=_dense_toggled)
+    dense_band: IntProperty(default=0, min=0, options={'HIDDEN'})   # the band the arrows are at (#53)
     check_mesh: BoolProperty(
         name="Check Part Meshes",
         description="Name the parts whose mesh is not a closed solid: open edges, edges shared by more than "
