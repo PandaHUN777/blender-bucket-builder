@@ -91,7 +91,10 @@ def _stage_thread(folder, state, jb, t0, quit_):
     """While the job's main loop is inside one long step (the smallest boxes, the first parts'
     orientations), its stage is still written about three times a second, so the progress shown
     moves with the work instead of standing still and then jumping."""
+    stop = os.path.join(folder, 'stop')
     while not quit_.wait(0.3):
+        if os.path.exists(stop):
+            jb.cancel = True           # (seen inside a long step too, not only between steps)
         try:
             st = dict(state)
             st['stage'] = jb.stage_info()

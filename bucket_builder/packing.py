@@ -268,8 +268,37 @@ class BUCKETBUILDER_OT_pack(Operator):
                 getattr(subprocess, 'BELOW_NORMAL_PRIORITY_CLASS', 0)
         else:
             kw['preexec_fn'] = lambda: os.nice(5)
+            kw['start_new_session'] = True     # (its worker processes go with it: _kill)
+        # errors to a file, not a pipe: a pipe that the worker's own processes hold open made
+        # reading it wait for ever after a stop (Blender froze), and a full pipe can stall the worker
+        self._err = open(os.path.join(self._dir, 'stderr.txt'), 'wb')
         self._proc = subprocess.Popen([exe, '-I', '-c', code], stdout=subprocess.DEVNULL,
-                                      stderr=subprocess.PIPE, **kw)
+                                      stderr=self._err, **kw)
+
+    def _kill(self):
+        """Stop the worker and the processes it started."""
+        p = self._proc
+        try:
+            if os.name == 'nt':
+                subprocess.run(['taskkill', '/F', '/T', '/PID', str(p.pid)], stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+                               timeout=10)
+            else:
+                os.killpg(p.pid, 9)
+        except Exception:                               # noqa: BLE001
+            pass
+        try:
+            p.kill()
+        except Exception:                               # noqa: BLE001
+            pass
+
+    def _stderr_tail(self):
+        try:
+            self._err.flush()
+            with open(os.path.join(self._dir, 'stderr.txt'), 'rb') as f:
+                return f.read()[-500:].decode('utf-8', 'replace')
+        except Exception:                               # noqa: BLE001
+            return ''
 
     def _prepare(self, context):
         scene = context.scene
@@ -363,8 +392,12 @@ class BUCKETBUILDER_OT_pack(Operator):
             pass
         if self._job is not None:
             self._job.close()
-        if getattr(self, '_proc', None) is not None and self._proc.poll() is None:
-            self._proc.kill()
+        if getattr(self, '_proc', None) is not None:
+            if self._proc.poll() is None:
+                self._kill()
+        if getattr(self, '_err', None) is not None:
+            self._err.close()
+            self._err = None
         if getattr(self, '_dir', None):
             shutil.rmtree(self._dir, ignore_errors=True)
             self._dir = None
@@ -387,7 +420,7 @@ class BUCKETBUILDER_OT_pack(Operator):
             if r.get('error'):
                 self._error = r['error'].strip().splitlines()[-1]
         if not alive and (r is None or not r.get('finished')):
-            err = self._proc.stderr.read().decode('utf-8', 'replace')[-500:] if self._proc.stderr else ''
+            err = self._stderr_tail()
             if not JOB['stopping']:
                 self._error = self._error or ('the packing process ended unexpectedly. ' + err).strip()
         return not alive
@@ -408,7 +441,7 @@ class BUCKETBUILDER_OT_pack(Operator):
         if self._proc is not None:
             done = self._poll_process()
             if not done and self._stop_t is not None and time.perf_counter() - self._stop_t > 5.0:
-                self._proc.kill()                # (it did not stop at the next part: stop it now)
+                self._kill()                     # (it did not stop at the next part: stop it now)
             self._show_progress(context)
         elif self._job is None:                  # (jiggling in a thread)
             self._take_state('jiggling', 0.0, self._settings.time_budget, time.perf_counter() - self._t0)
@@ -690,7 +723,7 @@ def badge_state(now=None):
     now = time.perf_counter() if now is None else now
     if JOB['running']:
         title, detail, frac = progress_view()
-        return (title, detail, frac, ACCENT)
+        return (title, detail, frac, DONE if title == ALL_FIT else ACCENT)
     if TIMING.get('proc') is not None:
         f = TIMING.get('fraction', 0.0)
         left = "" if TIMING.get('eta') is None else "about %s left, " % _duration(TIMING['eta'])
@@ -811,6 +844,9 @@ def didnt_fit(scene):
     return LEFT['n']
 
 
+ALL_FIT = "All parts fit"
+
+
 def progress_view():
     """(headline, detail, fraction 0 - 1 or None) of the packer's progress: one wording for the
     badge, the panel and the status bar (the owner, 2026-11-30: say which step it is on, let the pie
@@ -869,8 +905,25 @@ def progress_view():
         # (the job adds time once when parts are left out or the build nears the top: say so, or the
         # bar seems to lie; the owner, 2026-11-24, on honest estimates)
         extra = " (extra time: %s)" % ("parts left out" if placed < total else "near the top")
+    if (JOB.get('placed') or 0) >= total:
+        # every part is in (in the layout the parts have been moved to, not just the job's word): stopping now gives a complete build; the rest only makes it denser or lower
+        # (the owner, 2026-11-30: say so, and color the ring)
+        high = " (%.0f mm high)" % JOB['height'] if JOB.get('height') else ""
+        return (ALL_FIT, "Esc to keep it%s, or let it improve: up to %s left%s"
+                % (high, _duration(left), extra), min(1.0, seconds / budget))
     return ("Improving layout", "%s; up to %s left%s, %s" % (what, _duration(left), extra, esc),
             min(1.0, seconds / budget))
+
+
+def all_fit():
+    """True while the packer runs with a layout at hand that holds every part: Esc now gives a
+    complete build."""
+    if not JOB.get('running') or JOB.get('stopping'):
+        return False
+    try:
+        return progress_view()[0] == ALL_FIT
+    except Exception:                                   # noqa: BLE001
+        return False
 
 
 def _duration(s):

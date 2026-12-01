@@ -4,6 +4,9 @@ shows a pie and the step the packer is on, and after a pack that left parts out 
 did not fit, until anything changes. Screenshots of each, for judging how it looks.
 
     tests/gui_on_xvfb.sh <blender> <out dir> blender_gui_badge.py
+
+BB_BADGE_FIT_ONLY=1 runs only the second part (all parts fit, then Esc); BB_BADGE_DUMP=1 dumps the
+Python stacks every 8 s after that Esc (how a freeze in reading the worker's stderr was found).
 """
 
 import importlib
@@ -136,7 +139,63 @@ def step_moved():
     return 0.2
 
 
-STEPS = [step_setup, step_tab, step_start, step_wait, step_after, step_moved]
+def step_fit_setup():
+    # four bars: all fit at once, and the packer goes on to make the build lower (the owner,
+    # 2026-11-30: the ring turns green, and the badge says Esc now keeps a complete build)
+    sc = win().scene
+    bars = sorted((o for o in sc.objects if o.type == 'MESH'), key=lambda o: o.name)
+    for o in bars[4:]:
+        bpy.data.objects.remove(o)
+    for i, o in enumerate(bars[:4]):
+        o.location = (-200, 60 + 150 * i, 120)
+        o.select_set(True)
+    sc.bucket_builder.pack_time = 30.0
+    STATE['shots'], STATE['titles'] = {}, []
+    return 2.0
+
+
+def step_fit_wait():
+    if bc.packing.JOB['running']:
+        title, detail, frac = bc.packing.progress_view()
+        if not STATE['titles'] or STATE['titles'][-1][0] != title:
+            STATE['titles'].append((title, detail, frac, round(time.perf_counter() - STATE['t'], 1)))
+        if title == bc.packing.ALL_FIT:
+            n = STATE['shots'].get('fit', 0)
+            if n == 0 or (n == 1 and frac and frac > 0.4):
+                STATE['shots']['fit'] = n + 1
+                shot('badge_10_all_fit_%d' % (n + 1))
+            if n >= 1 and frac and frac > 0.4 and not STATE.get('esc'):
+                STATE['esc'] = True
+                if os.environ.get('BB_BADGE_DUMP'):
+                    import faulthandler
+                    faulthandler.dump_traceback_later(8, repeat=True)
+                assert bc.packing.all_fit()
+                with bpy.context.temp_override(window=win(), area=area()):
+                    bpy.ops.bucketbuilder.pack_stop()
+                log('Esc pressed while all parts fit')
+        if STATE.get('esc') and time.perf_counter() - STATE.get('lastlog', 0) > 2:
+            STATE['lastlog'] = time.perf_counter()
+            log('after Esc:', title, {k: bc.packing.JOB.get(k) for k in ('running', 'stopping', 'stop_request', 'phase')})
+        if time.perf_counter() - STATE['t'] > 120:
+            raise AssertionError('no All parts fit within 120 s: %r' % STATE['titles'])
+        STEPS.insert(0, step_fit_wait)
+        return 0.15
+    for t in STATE['titles']:
+        log('  progress:', t)
+    assert any(t[0] == bc.packing.ALL_FIT for t in STATE['titles']), STATE['titles']
+    return 4.0
+
+
+def step_fit_after():
+    st = win().scene.bucket_builder
+    log('result after Esc:', st.pack_last)
+    shot('badge_11_kept_after_esc')
+    return 0.2
+
+
+STEPS = ([step_setup, step_tab] if os.environ.get('BB_BADGE_FIT_ONLY') else
+         [step_setup, step_tab, step_start, step_wait, step_after, step_moved]) + [
+         step_fit_setup, step_start, step_fit_wait, step_fit_after]
 
 
 def runner():

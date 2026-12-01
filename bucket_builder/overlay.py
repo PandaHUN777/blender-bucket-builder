@@ -1477,6 +1477,11 @@ def _palette(p):
             'printer': (blue[0], blue[1], blue[2], 1.0)}
 
 
+def packing_all_fit_title():
+    from . import packing
+    return packing.ALL_FIT
+
+
 def _packer_badge():
     """(headline, detail, fraction) of a packing run going on, or None."""
     try:
@@ -1515,7 +1520,8 @@ def badge_layout(status, p, ui, local=None):
         # while the packer works the badge is its progress: a pie and the step it is on
         title, detail, frac = pk
         state = ('PACK', frac)
-        rows = [(title, tones['printer'])] + ([(detail, tones[''])] if detail else [])
+        head = tones['ok'] if title == packing_all_fit_title() else tones['printer']   # (green: Esc now is a complete build)
+        rows = [(title, head)] + ([(detail, tones[''])] if detail else [])
     printer = status.get('printer') if status else None
     if printer:
         rows.append((printer, tones['printer']))      # which printer this is for
