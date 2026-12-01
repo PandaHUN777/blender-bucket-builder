@@ -512,7 +512,7 @@ class BucketBuilderSettings(PropertyGroup):
     show_curves: BoolProperty(
         name="Intersection Outlines",
         description="Draw the curve along which two colliding parts cut through each other",
-        default=True, update=_poke_redraw)
+        default=False, update=_poke_redraw)
     show_gap_lines: BoolProperty(
         name="Closest-Distance Lines",
         description="Draw a line between the two closest points of parts that are too close",
@@ -520,7 +520,7 @@ class BucketBuilderSettings(PropertyGroup):
     show_markers_collision: BoolProperty(
         name="Collision Markers",
         description="Mark every collision, and every part outside the build volume, with a ring",
-        default=True, update=_poke_redraw)
+        default=False, update=_poke_redraw)
     show_markers_clearance: BoolProperty(
         name="Clearance Markers",
         description="Mark every clearance and wall-gap warning with a ring",
@@ -697,7 +697,7 @@ class BucketBuilderPreferences(AddonPreferences):
         default=0.45, min=0.05, max=1.0, subtype='FACTOR', update=_poke_redraw)
     tint_strength: FloatProperty(
         name="Tint Strength", description="How strongly colliding parts are shaded",
-        default=0.5, min=0.0, max=1.0, subtype='FACTOR', update=_poke_redraw)
+        default=0.25, min=0.0, max=1.0, subtype='FACTOR', update=_poke_redraw)
     tint_budget: FloatProperty(
         name="Tint Detail", description="Colliding parts are shaded until this many million "
         "triangles are being drawn; parts beyond that get an outline box instead, so the "
@@ -739,6 +739,7 @@ class BucketBuilderPreferences(AddonPreferences):
         col.prop(self, "color_collision")
         col.prop(self, "color_clearance")
         col.prop(self, "color_outside")
+        col.prop(self, "color_quality")
         col.prop(self, "color_volume")
         col = layout.column()
         col.prop(self, "tint_strength")

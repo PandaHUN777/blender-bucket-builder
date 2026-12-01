@@ -50,6 +50,8 @@ class FakeLayout:
 
     def column(self, **kw):
         assert set(kw) <= {'align', 'heading'}, kw
+        if kw.get('heading'):
+            LOG.append(('heading', kw['heading']))
         return FakeLayout()
 
     def box(self):
@@ -243,7 +245,10 @@ def main():
         'the two color buttons are missing'
     labels = labels_since(n0)
     assert 'Not checking collisions' in labels and 'Not checking the build volume' in labels, labels[:6]
-    assert 'Collision' in labels and 'Clearance' in labels, 'the display switches have no headings'
+    headings = [t for k, t in LOG[n0:] if k == 'heading']
+    assert 'Collisions' in headings and 'Clearance' in headings, ('the display switches have no headings', headings)
+    for idname in ('bucketbuilder_display_style', 'bucketbuilder_display_colors'):
+        assert ('panel', idname) in LOG, idname
     # the panels are separate ones now, each with its own header
     tops = [c.bl_label for c in ui.CLASSES if issubclass(c, bpy.types.Panel) and not getattr(c, 'bl_parent_id', '')]
     assert tops == ['Bucket Builder', 'Build Volume', 'Collision Detection', 'Manual Packing', 'Build Report', 'Autopacking', 'Settings',

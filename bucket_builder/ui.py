@@ -234,6 +234,9 @@ class BUCKETBUILDER_UL_problems(UIList):
         local = getattr(context.space_data, 'local_view', None) is not None
         alone = st.isolate and local and index == mon.active_index(st)
         names = pr['names']
+        if pr['kind'] == 'MESH' and pr.get('fix'):
+            # every mesh warning has its repair (the owner, 2026-11-30); the tooltip says what it does
+            row.operator("bucketbuilder.repair_mesh", text="", icon='TOOL_SETTINGS').name = pr['a']
         if pr['kind'] in ('PQ', 'MESH'):
             return                                  # (about the part itself: nothing to ignore between parts)
         for idname, icon_name, down, lock in (
@@ -665,6 +668,7 @@ def _part_colors(context, layout):
     # Random colors tell the parts apart; one plain color lets the
     # problems stand out.  Both are worth a click away.
     col = layout.column(align=True)
+    col.use_property_split = False
     col.label(text="Part Colors")
     row = col.row(align=True)
     row.active = shading.type == 'SOLID'
@@ -684,42 +688,52 @@ class BUCKETBUILDER_PT_display(_Base, Panel):
     bl_options = {'DEFAULT_CLOSED'}
 
     def draw(self, context):
+        # Laid out like Blender's own Viewport Overlays: what is shown (headings with
+        # check boxes), then how it looks, then the colors (the owner, 2026-11-30)
         layout = self.layout
+        layout.use_property_split = True
+        layout.use_property_decorate = False
         st = props.settings(context.scene)
         p = props.prefs(context)
-        col = layout.column(align=True)
-        col.prop(st, "show_hud")
-        col.prop(st, "show_overlay")
-        for heading, names in (("Collision", ("show_tint", "show_curves", "show_markers_collision")),
-                               ("Clearance", ("show_gap_lines", "show_markers_clearance",
-                                              "show_labels_clearance"))):
-            col = layout.column(align=True)
-            col.active = st.show_overlay
-            col.label(text=heading)
-            for name in names:
-                col.prop(st, name)
-        col = _split(layout)
-        col.prop(st, "local_view_mode")
+        col = layout.column(heading="Viewport", align=True)
+        col.prop(st, "show_overlay", text="Problems")
+        col.prop(st, "show_hud", text="Status Badge")
+        body = layout.column()
+        body.active = st.show_overlay
+        col = body.column(heading="Collisions", align=True)
+        col.prop(st, "show_tint", text="Tint Parts")
+        col.prop(st, "show_curves", text="Outlines")
+        col.prop(st, "show_markers_collision", text="Markers")
+        col = body.column(heading="Clearance", align=True)
+        col.prop(st, "show_gap_lines", text="Closest Points")
+        col.prop(st, "show_markers_clearance", text="Markers")
+        col.prop(st, "show_labels_clearance", text="Distances")
+        body.prop(st, "local_view_mode", text="Local View")
         if p is None:
             return
-        col = _split(layout)
-        col.prop(p, "tint_strength")
-        col.prop(p, "hatch_pixels")
-        row = col.row(align=True, heading="Hatch X-Ray")
-        row.prop(p, "use_xray", text="")
-        if p.use_xray:
-            row.prop(p, "xray", text="")
-        col.prop(p, "volume_fill")
-        col.prop(p, "badge_scale")
-        _part_colors(context, layout)
-        header, body = layout.panel("bucketbuilder_display_colors", default_closed=True)
+        header, sub = layout.panel("bucketbuilder_display_style", default_closed=False)
+        header.label(text="Style")
+        if sub is not None:
+            col = sub.column()
+            col.prop(p, "tint_strength", text="Tint")
+            col.prop(p, "hatch_pixels", text="Hatch Spacing")
+            row = col.row(align=True, heading="Hatch X-Ray")
+            row.prop(p, "use_xray", text="")
+            sub2 = row.row(align=True)
+            sub2.active = p.use_xray
+            sub2.prop(p, "xray", text="")
+            col.prop(p, "volume_fill")
+            col.prop(p, "badge_scale")
+        header, sub = layout.panel("bucketbuilder_display_colors", default_closed=True)
         header.label(text="Colors")
-        if body is not None:
-            col = _split(body)
-            col.prop(p, "color_collision")
-            col.prop(p, "color_clearance")
-            col.prop(p, "color_outside")
-            col.prop(p, "color_volume")
+        if sub is not None:
+            col = sub.column()
+            col.prop(p, "color_collision", text="Collision")
+            col.prop(p, "color_clearance", text="Clearance")
+            col.prop(p, "color_outside", text="Outside")
+            col.prop(p, "color_quality", text="Print Quality")
+            col.prop(p, "color_volume", text="Build Volume")
+            _part_colors(context, sub)
 
 
 class BUCKETBUILDER_PT_performance(_Base, Panel):
