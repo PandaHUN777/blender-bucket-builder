@@ -249,7 +249,17 @@ def _bucket_renamed(self, context):
 
 def _bucket_picked(self, context):
     from . import buckets
-    buckets.activate(self.id_data, self.bucket_index)
+    buckets.pick(context, self.id_data, self.bucket_index)
+
+
+def _bucket_hide_get(self):
+    from . import buckets
+    return buckets.is_hidden(self)
+
+
+def _bucket_hide_set(self, value):
+    from . import buckets
+    buckets.set_hidden(self, value)
 
 
 class BucketBuilderBucket(PropertyGroup):
@@ -264,6 +274,12 @@ class BucketBuilderBucket(PropertyGroup):
     volume_size: FloatVectorProperty(size=3, default=DEFAULT_PROFILES[0][1])
     volume_align: StringProperty(default='CORNER')
     volume_offset: FloatVectorProperty(size=3)
+    # the eye in the list of buckets: its collection hidden in the view layer (the Outliner's eye)
+    hide: BoolProperty(name="Hide in Viewport",
+                       description="Hide or show this bucket's parts in the viewport. The active bucket is "
+                                   "always shown: it is the one that is checked, packed and exported",
+                       get=_bucket_hide_get, set=_bucket_hide_set)
+    hide_first: BoolProperty(options={'HIDDEN'})    # the first bucket has no collection: its own state
 
 
 class BucketBuilderSettings(PropertyGroup):

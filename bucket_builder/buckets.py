@@ -153,20 +153,110 @@ def activate(scene, i):
     if st is None or not several(st):
         return
     i = max(0, min(i, len(st.buckets) - 1))
+    if st.bucket_index != i:
+        st['bucket_index'] = i                 # (no update: that is a pick in the list, `pick`)
+    if is_hidden(st.buckets[i]):
+        set_hidden(st.buckets[i], False)       # the active bucket is always shown (DECISIONS)
     if i == st.bucket_live:
-        if st.bucket_index != i:
-            st.bucket_index = i
         return
     if 0 <= st.bucket_live < len(st.buckets):
         _store(st, st.bucket_live)
     st.bucket_live = i                         # (first: the update callbacks below see the new bucket)
     _load(st, i)
-    if st.bucket_index != i:
-        st.bucket_index = i
     # what belongs to the bucket that was checked, not to this one
     st.problem_key = ""
     st.problem_index = -1
     rescope(scene)
+
+
+def pick(context, scene, i):
+    """Bucket i was chosen in the list: it is shown if it was hidden, made active, and the viewport
+    frames its volume, as View Build Volume does. The selection is left as it is."""
+    st = props.settings(scene)
+    if st is None or not several(st):
+        return
+    activate(scene, max(0, min(i, len(st.buckets) - 1)))
+    frame(context, scene)
+
+
+def frame(context, scene):
+    """Point the viewport at the active bucket's volume."""
+    from .ops import frame as _frame
+    try:
+        lo, hi = box_mm(props.settings(scene), props.settings(scene).bucket_live)
+        mon = monitor.get(scene)
+        k = 1.0 / (mon.mm_per_unit if mon is not None else 1.0)
+        lo, hi = lo * k, hi * k
+        _frame(context, 0.5 * (lo + hi), 0.5 * float(np.linalg.norm(hi - lo)) * 0.6)
+    except Exception as ex:                             # noqa: BLE001  (no viewport: a script)
+        print("Bucket Builder: frame bucket:", ex)
+
+
+# ---------------------------------------------------------------------------
+# hiding a bucket (the eye in the list)
+# ---------------------------------------------------------------------------
+# A bucket is hidden as the Outliner's eye hides a collection (LayerCollection.hide_viewport): its
+# parts are not drawn, which is what costs in a viewport full of large parts, and it is instant to
+# undo. Excluding the collection would also stop Blender evaluating them, but bringing them back
+# re-evaluates every part and it takes them out of the view layer (docs/DECISIONS.md). The first
+# bucket has no collection, so its parts are hidden one by one (H).
+
+def _layer_collection(coll, view_layer=None):
+    try:
+        view_layer = view_layer or bpy.context.view_layer
+    except Exception:                                   # noqa: BLE001
+        return None
+    if view_layer is None or coll is None:
+        return None
+    todo = [view_layer.layer_collection]
+    while todo:
+        lc = todo.pop()
+        if lc.collection == coll:
+            return lc
+        todo.extend(lc.children)
+    return None
+
+
+def _first_members(scene, view_layer):
+    out = set()
+    st = props.settings(scene)
+    for b in list(st.buckets)[1:]:
+        if b.collection is not None:
+            out.update(_uid(o) for o in b.collection.all_objects)
+    return [o for o in view_layer.objects if o.type == 'MESH' and _uid(o) not in out]
+
+
+def is_hidden(bucket):
+    if bucket.collection is not None:
+        lc = _layer_collection(bucket.collection)
+        return bool(lc is not None and lc.hide_viewport)
+    return bool(bucket.hide_first)
+
+
+def set_hidden(bucket, value):
+    value = bool(value)
+    scene = bucket.id_data
+    st = props.settings(scene)
+    if value and several(st) and st.buckets[min(st.bucket_live, len(st.buckets) - 1)] == bucket:
+        return                                  # (the active bucket is always shown)
+    try:
+        view_layer = bpy.context.view_layer
+    except Exception:                                   # noqa: BLE001
+        return
+    if bucket.collection is not None:
+        lc = _layer_collection(bucket.collection, view_layer)
+        if lc is not None:
+            lc.hide_viewport = value
+    else:
+        bucket.hide_first = value
+        from .arrange import is_helper
+        for o in _first_members(scene, view_layer):
+            if not is_helper(o):
+                try:
+                    o.hide_set(value, view_layer=view_layer)
+                except RuntimeError:
+                    pass
+    monitor.tag_redraw_all()
 
 
 def rescope(scene):
@@ -359,6 +449,9 @@ class BUCKETBUILDER_UL_buckets(UIList):
         sub = row.row()
         sub.alignment = 'RIGHT'
         sub.label(text=printer)
+        eye = row.row()
+        eye.enabled = index != st.bucket_live           # (the active bucket is always shown)
+        eye.prop(item, "hide", text="", emboss=False, icon='HIDE_ON' if is_hidden(item) else 'HIDE_OFF')
 
     def filter_items(self, context, data, propname):
         return [self.bitflag_filter_item] * len(getattr(data, propname)), []

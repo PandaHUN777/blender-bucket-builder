@@ -828,7 +828,8 @@ def _draw_bucket_names(mon, st, persp_matrix, width, height, ui):
         if not (-200 < x < width and -50 < y < height + 50):
             continue
         live = i == st.bucket_live
-        _text(x + 4 * ui, y + 6 * ui, b.name, 13 * ui, (1.0, 1.0, 1.0, 0.95) if live else (0.75, 0.75, 0.75, 0.6))
+        name = b.name if live or not buckets.is_hidden(b) else b.name + " (hidden)"
+        _text(x + 4 * ui, y + 6 * ui, name, 13 * ui, (1.0, 1.0, 1.0, 0.95) if live else (0.75, 0.75, 0.75, 0.6))
 
 
 def _dense_cache(mon, st):

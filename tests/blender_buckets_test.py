@@ -137,6 +137,33 @@ def main():
     check(len(mon.objs) == 2 and not s['outside'] and not s['partly_out'] and not s['collisions'],
           'the copies are checked in their own bucket, all inside', (len(mon.objs), s['outside'], s['collisions']))
 
+    # the eye: hiding the other buckets hides their parts (not drawn) and leaves the check alone
+    vl = bpy.context.view_layer
+    st.buckets[0].hide = True
+    st.buckets[1].hide = True
+    check(st.buckets[0].hide and st.buckets[1].hide and not a.visible_get() and not b.visible_get()
+          and not c.visible_get(), 'hiding buckets 1 and 2 hides their parts', (a.visible_get(), c.visible_get()))
+    lc = buckets._layer_collection(st.buckets[1].collection)
+    check(lc is not None and lc.hide_viewport and not lc.exclude, 'as the Outliner\'s eye, not excluded')
+    st.buckets[2].hide = True
+    check(not st.buckets[2].hide and all(o.visible_get() for o in copies), 'the active bucket cannot be hidden')
+    mon = settle()
+    s = mon.status()
+    check(len(mon.objs) == 2 and not s.get('hidden_skipped') and not s.get('hidden_inside'),
+          'the active bucket is checked as before, the hidden ones are not counted as hidden parts',
+          (len(mon.objs), s.get('hidden_skipped'), s.get('hidden_inside')))
+    move, _locked = bc.packing.candidates(bpy.context, selected_only=False)
+    check(sorted(o.name for o in move) == sorted(o.name for o in copies), 'the packer is not affected')
+    st.bucket_index = 1                        # (a pick in the list: shows it and makes it active)
+    check(st.bucket_live == 1 and not st.buckets[1].hide and c.visible_get() and not a.visible_get(),
+          'choosing a hidden bucket shows it; the others stay hidden', (st.bucket_live, c.visible_get()))
+    mon = settle()
+    check(names(mon) == ['part-101'], 'and checks it', names(mon))
+    st.buckets[0].hide = False
+    check(a.visible_get() and b.visible_get(), 'the first bucket\'s parts come back')
+    st.bucket_index = 2
+    check(st.bucket_live == 2, 'back to the third bucket')
+
     # export writes the active bucket, as if it sat in the first bucket's place
     path = os.path.join(tempfile.mkdtemp(prefix='bbbuckets_'), 'bucket-03.3mf')
     if bc.export.threemf_api() is not None:
