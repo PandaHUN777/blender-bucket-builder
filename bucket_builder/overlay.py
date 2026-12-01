@@ -356,6 +356,11 @@ def _build_group(mon, pairs, oobs, walls, vol, shaders, hidden, staged=()):
                 tri_parts[kind].append((tris, own))
             else:
                 clip_parts[kind].append((tris, own, clip[0] + off, clip[1] + off))
+        # painted problems (core/paint.py): the surface within the clearance but outside the other
+        # part is a clearance issue, orange, also beside a collision
+        for slot, tris, own in ((a, pr.near_a, off), (b, pr.near_b, w.O_T[b])):
+            if tris is not None and len(tris) and slot not in hidden:
+                tri_parts['clear'].append((tris, own))
         if pr.segs is not None and len(pr.segs):
             # the intersection curve; for a part that lies inside another one,
             # its outline box, which is not an outline to switch off
@@ -925,10 +930,10 @@ def draw_scene(mon, st, p, persp_matrix, window_matrix, view_distance, viewport,
                                persp_matrix, bias, xray, srgb, w.volume, True)
                 b = g.tri.get('collide')
                 if b is not None:
-                    _draw_tris(shaders, b, col_c, STYLE_CROSS, spacing, 0.16,
+                    _draw_tris(shaders, b, col_c, STYLE_BACK, spacing, 0.16,
                                persp_matrix, bias, xray, srgb)
                 for b, lo, hi in g.clipped.get('collide', ()):
-                    _draw_tris(shaders, b, col_c, STYLE_CROSS, spacing, 0.16,
+                    _draw_tris(shaders, b, col_c, STYLE_BACK, spacing, 0.16,
                                persp_matrix, bias, xray, srgb, (lo, hi))
             for g in groups:
                 if g.empty:

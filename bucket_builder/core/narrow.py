@@ -1271,6 +1271,8 @@ def solve(w, keys, exact=True, detail=None):
         res.nseg = 0
         res.tri_a = res.tri_b = None
         res.clip_a = res.clip_b = None
+        res.near_a = res.near_b = None
+        res.painted = False
         shift = rel[p]
         va = vb = None
         if xf is not None:
@@ -1512,6 +1514,8 @@ def scan_report(w, key, res, found):
     res.refine = False
     res.enclosed = 0
     res.approx = True             # the curve is not complete, the distance is "at most"
+    res.near_a = res.near_b = None    # (the surface is painted again: World._queue_paint)
+    res.painted = False
     if found[0] == 'near':
         _, pa, pb, ta, tb, d = found
         res.state = CLEAR

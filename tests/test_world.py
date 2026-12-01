@@ -22,6 +22,14 @@ def posed_tris(w, uid):
     return w.part_corners(slot).astype(np.float64) + w.O_T[slot]
 
 
+def _region(pr):
+    """What the overlay hatches on the first part: red (tri_a), or, painted, orange (near_a) when
+    nothing of it is inside the other (core/paint.py)."""
+    if pr.tri_a is not None and len(pr.tri_a):
+        return pr.tri_a
+    return pr.near_a if pr.painted else pr.tri_a
+
+
 def brute(PA, PB, eps):
     nA, nB = len(PA), len(PB)
     nhit = 0
@@ -94,7 +102,11 @@ def check_pair(w, ua, ub, label, stats):
         assert abs(pr.dist - d) <= 2e-3 * d + 2 * w.eps_len, (label, 'distance', pr.dist, d)
         # the reported closest points must be that far apart
         assert abs(np.linalg.norm(pr.pa - pr.pb) - pr.dist) < 1e-9, label
-        assert pr.tri_a is not None and len(pr.tri_a) and len(pr.tri_b), (label, 'no region')
+        # (a painted result has the surface within the clearance as near_*, core/paint.py)
+        side_a = pr.near_a if pr.painted and pr.near_a is not None else pr.tri_a
+        side_b = pr.near_b if pr.painted and pr.near_b is not None else pr.tri_b
+        assert side_a is not None and side_b is not None and len(side_a) and len(side_b), \
+            (label, 'no region')
 
 
 def same_pairs(got, want, label):
@@ -923,7 +935,7 @@ def cache_tests(rng):
             # (how finely the hatched region is resolved depends on what else
             # is solved in the same batch, so it is not compared)
             out[(min(ua, ub), max(ua, ub))] = (pr.state, pr.dist, pr.nseg,
-                                               pr.tri_a is not None and len(pr.tri_a) > 0)
+                                               _region(pr) is not None and len(_region(pr)) > 0)
         oob = {w.uid(s): (r.state, None if r.tris is None else len(r.tris)) for s, r in w.oob.items()}
         wall = {w.uid(s): (round(r.dist, 6), None if r.tris is None else len(r.tris))
                 for s, r in w.wall.items()}
@@ -1352,7 +1364,7 @@ def dense_clearance_tests(rng):
         assert q_state in (want, OK), (name, q_state)   # never a false alarm while dragging
         if dist is not None:
             assert abs(pr.dist - dist) <= 2e-3 * dist, (name, pr.dist, dist)
-            assert pr.tri_a is not None and len(pr.tri_a)
+            assert _region(pr) is not None and len(_region(pr))
         repeated += w.proofs_repeated
         print(f'  plates of {len(f)} triangles, {name}: state {got}'
               + (f', {pr.dist:.4f}' + (' (flagged approximate)' if pr.approx else '') if pr and want else '')
@@ -1637,7 +1649,7 @@ def near_coincident_tests(rng):
             w.add_object('B', 'g', meshes.matrix(None, tuple(100 + x for x in off)))
             pr, dt, steps, _, longest = run(w, COLLIDE, ('copy', off, clear))
             assert w.scans >= 1 and w.scan_hits >= 1, (w.scans, w.scan_hits)
-            assert pr.nseg > 0 and pr.segs is not None and pr.tri_a is not None and len(pr.tri_a)
+            assert pr.nseg > 0 and pr.segs is not None and _region(pr) is not None and len(_region(pr))
             assert np.isfinite(pr.center).all() and pr.radius > 0
             # the segments it shows are where both surfaces are
             mid = pr.segs.reshape(-1, 3).astype(np.float64).mean(axis=0)

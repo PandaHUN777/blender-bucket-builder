@@ -48,7 +48,7 @@ import time
 import numpy as np
 
 from .arena import Arena, grow_rows
-from . import bvh, narrow
+from . import bvh, narrow, paint
 
 PENDING, OK, CLEAR, COLLIDE = -1, 0, 1, 2
 INSIDE, PARTIAL, OUTSIDE = 0, 1, 2
@@ -130,7 +130,7 @@ class PairResult:
     to be recomputed.  ``clip_a`` / ``clip_b`` are None, or a box (in the
     first object's frame) the patch should be trimmed to when drawn."""
     __slots__ = ('state', 'dist', 'pa', 'pb', 'segs', 'nseg', 'tri_a', 'tri_b', 'clip_a',
-                 'clip_b', 'approx', 'refine', 'lite', 'loose', 'unproven', 'no_cut', 'unsure',
+                 'clip_b', 'near_a', 'near_b', 'painted', 'approx', 'refine', 'lite', 'loose', 'unproven', 'no_cut', 'unsure',
                  'no_near', 'enclosed', 'center', 'radius', 'stale', 'stamp', 'serial')
 
     def __init__(self):
@@ -141,6 +141,8 @@ class PairResult:
         self.nseg = 0
         self.tri_a = self.tri_b = None
         self.clip_a = self.clip_b = None
+        self.near_a = self.near_b = None    # painted: surface within the clearance, outside the other part
+        self.painted = False      # tri_* / near_* come from core/paint.py (exact), not the quick region
         self.approx = False
         self.refine = False
         self.lite = False         # only sketched: the state is known, the details are not
@@ -255,6 +257,8 @@ class World:
         self.scans = 0            # how many of those were needed, and how many found a collision
         self.scan_hits = 0
         self._pend_wait = {}      # pairs waiting for a mesh to be sorted -> came from the hot queue
+        self._pend_paint = {}     # problems whose surface is still to be painted -> paint.Painter or None
+        self.paint = True         # paint problem surfaces exactly when idle (core/paint.py)
         self._oob_dirty = set()
         self._oob_all = False
         self._oob_geom = {}       # slots whose out-of-volume geometry is still to be collected
@@ -1306,6 +1310,7 @@ class World:
         self._pend_cold.pop(key, None)
         self._pend_refine.pop(key, None)
         self._pend_scan.pop(key, None)
+        self._pend_paint.pop(key, None)
         self._pend_wait.pop(key, None)
         if self.pairs.pop(key, None) is not None and self.viol.pop(key, None) is not None:
             self.version += 1
@@ -1385,6 +1390,7 @@ class World:
                     self.version += 1
             self._pend_refine.pop(key, None)
             self._pend_scan.pop(key, None)
+            self._pend_paint.pop(key, None)
             was_hot = self._pend_wait.pop(key, False)
             if hot or was_hot:
                 self._pend_cold.pop(key, None)
@@ -1400,7 +1406,8 @@ class World:
         if self._oob_geom or self._oob_dirty or self._oob_all:
             return True
         return self.check_pairs and bool(self._dirty or self._pend_hot or self._pend_cold
-                                         or self._pend_refine or self._pend_scan or self._virt_todo)
+                                         or self._pend_refine or self._pend_scan or self._virt_todo
+                                         or self._pend_paint)
 
     @property
     def waiting(self):
@@ -1557,6 +1564,12 @@ class World:
                 continue
             elif idle and self._pend_refine:
                 src, exact, limit = self._pend_refine, True, budget
+            elif idle and self._pend_paint:
+                # (last: it changes what is drawn, never the verdict)
+                if (solved and time.perf_counter() - t0 > budget) or not self._paint_step(t0 + budget):
+                    break
+                solved += 1
+                continue
             else:
                 break
             if solved and time.perf_counter() - t0 > limit:
@@ -1617,6 +1630,7 @@ class World:
                     self._pend_scan[key] = None
                 else:
                     self._pend_scan.pop(key, None)
+                self._queue_paint(key, pr)
             solved += len(keys)
             self.version += 1
         if self._oob_dirty or self._oob_all:
@@ -1669,6 +1683,7 @@ class World:
                 self._serial += 1
                 pr.serial = self._serial
                 self.viol[key] = pr
+                self._queue_paint(key, pr)
                 self.scan_hits += 1
                 self.version += 1
             elif near:
@@ -1679,6 +1694,52 @@ class World:
                 pr.no_cut = True
                 if self.clear_thr > 0.0:
                     self._pend_refine[key] = None
+        return True
+
+    def _queue_paint(self, key, pr):
+        """A problem whose verdict is final gets its surface painted exactly
+        (``core/paint.py``) once nothing moves; anything else drops a painting
+        that was under way."""
+        if (self.paint and pr.state > OK and not pr.refine and not pr.lite and not pr.enclosed
+                and not pr.unproven and not pr.unsure):
+            self._pend_paint[key] = None
+        else:
+            self._pend_paint.pop(key, None)
+
+    def _paint_step(self, deadline):
+        """Go on painting the surfaces of problems (``paint.Painter``). Returns
+        False when time is up or a pose is still being fitted."""
+        while self._pend_paint:
+            key = next(iter(self._pend_paint))
+            pr = self.pairs.get(key)
+            if pr is None or pr.stale or pr.state <= OK or pr.refine:
+                del self._pend_paint[key]
+                continue
+            if not self._prepare(set(key), deadline, False):
+                self._fitting = True
+                return False
+            job = self._pend_paint[key]
+            if job is None:
+                # (inside only where the surfaces cut: a gap under the collision distance has no inside)
+                job = self._pend_paint[key] = paint.Painter(self, key, pr.state == COLLIDE and pr.nseg > 0)
+            if not job.step(self, deadline, time.perf_counter):
+                return False
+            del self._pend_paint[key]
+            ra, na, rb, nb = job.result
+            if pr.state == CLEAR:
+                # (never nothing on a side of a warning: the quick patch if no triangle was found)
+                na = na if na is not None else pr.tri_a
+                nb = nb if nb is not None else pr.tri_b
+            else:
+                # (a mere touch has no surface inside: the quick patch marks where it is)
+                ra = ra if ra is not None or na is not None else pr.tri_a
+                rb = rb if rb is not None or nb is not None else pr.tri_b
+            pr.tri_a, pr.near_a, pr.tri_b, pr.near_b = ra, na, rb, nb
+            pr.clip_a = pr.clip_b = None
+            pr.painted = True
+            self._serial += 1
+            pr.serial = self._serial
+            self.version += 1
         return True
 
     def _upgrade(self):
