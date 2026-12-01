@@ -94,21 +94,28 @@ def default_workers():
 
 def topology(mesh):
     """Count edges that stop a mesh from being a closed, consistently oriented
-    surface: boundary edges (used once), edges used by more than two triangles,
-    and edges whose two triangles disagree about direction.  Needs welded
-    vertices (`meshio.weld` for an STL)."""
+    surface, with Blender's own definitions (BMEdge.is_boundary, is_manifold,
+    is_contiguous, as the 3D Print Toolbox counts them): boundary edges (one
+    triangle), non-manifold edges (more than two triangles), and flipped edges
+    (two triangles that run the edge the same way, i.e. disagree about which
+    side is out).  Needs welded vertices (`meshio.weld` for an STL)."""
     t = mesh.tris.astype(np.int64)
     nv = int(mesh.verts.shape[0])
-    d = np.concatenate([t[:, 0] * nv + t[:, 1], t[:, 1] * nv + t[:, 2], t[:, 2] * nv + t[:, 0]])
-    r = np.concatenate([t[:, 1] * nv + t[:, 0], t[:, 2] * nv + t[:, 1], t[:, 0] * nv + t[:, 2]])
-    ud, cd = np.unique(d, return_counts=True)
-    same_dir = int((cd > 1).sum())                   # a directed edge used twice
-    have_rev = np.isin(ud, r, assume_unique=False)
-    boundary = int((~have_rev).sum())                # no triangle runs the other way
-    undirected = np.minimum(d, r)
-    _, cu = np.unique(undirected, return_counts=True)
-    return {'boundary_edges': boundary, 'nonmanifold_edges': int((cu > 2).sum()),
-            'flipped_edges': same_dir}
+    a = np.concatenate([t[:, 0], t[:, 1], t[:, 2]])
+    b = np.concatenate([t[:, 1], t[:, 2], t[:, 0]])
+    real = a != b                                    # (a triangle with a repeated corner has no such edge)
+    a, b = a[real], b[real]
+    lo, hi = np.minimum(a, b), np.maximum(a, b)
+    key = lo * nv + hi
+    fwd = (a < b).astype(np.int64)                   # which way this triangle runs the edge
+    order = np.argsort(key, kind='stable')
+    key, fwd = key[order], fwd[order]
+    first = np.flatnonzero(np.r_[True, key[1:] != key[:-1]])
+    cnt = np.diff(np.r_[first, key.shape[0]])
+    nfwd = np.add.reduceat(fwd, first) if key.shape[0] else np.zeros(0, np.int64)
+    two = cnt == 2
+    return {'boundary_edges': int((cnt == 1).sum()), 'nonmanifold_edges': int((cnt > 2).sum()),
+            'flipped_edges': int((two & (nfwd != 1)).sum())}
 
 
 # ---------------------------------------------------------------- per pose

@@ -1099,12 +1099,22 @@ def main():
     texts = {p['a']: p['mesh'] for p in mon.problems() if p['kind'] == 'MESH'}
     check(good.name not in texts and 'open edge' in texts.get(hole.name, '') and texts.get(flip.name) == 'inside out'
           and texts.get(mirror.name) == 'inside out', 'open, inside-out and mirrored meshes are named (#29)', texts)
-    check(texts.get('touch') == 'shells touching' and texts.get('overlap') == 'shells overlapping',
-          'shells touching or overlapping within a part are named', texts)
+    check(texts.get('touch') == 'shells touching' and 'overlap' not in texts,
+          'shells touching within a part are named; overlapping ones print as one solid (2026-11-30)', texts)
     check(mon.status()['mesh'] >= 3 and any('With Mesh Errors' in t for t, _ in bc.overlay.summary(mon.status())[1]),
           'and the verdict says so', bc.overlay.summary(mon.status()))
     check(any('mesh errors' in line for line in bc.export.problems(bpy.context)), 'and so does Export',
           bc.export.problems(bpy.context))
+    # every mesh warning comes with a fix that clears it (the owner, 2026-11-30)
+    for ob in (hole, flip, mirror, shells[0]):
+        h = mon.health.get(mon.world._obj[mon.world.slot(ob.session_uid)][1].key)
+        steps = bc.repair.steps_for(h, float(np.sign(np.linalg.det(np.array(ob.matrix_world)[:3, :3]))))
+        r = bpy.ops.bucketbuilder.repair_mesh(name=ob.name)
+        update()
+        mon = settle()
+        texts = {p['a']: p['mesh'] for p in mon.problems() if p['kind'] == 'MESH'}
+        check(r == {'FINISHED'} and ob.name not in texts, f'{ob.name}: {bc.repair.fix_text(steps)} clears it',
+              (r, texts.get(ob.name)))
     st.check_mesh = False
     update()
     mon = settle()

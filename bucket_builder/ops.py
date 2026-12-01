@@ -14,7 +14,7 @@ import numpy as np
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, StringProperty
 from bpy.types import Menu, Operator
 
-from . import monitor, props
+from . import monitor, props, repair
 
 
 # ---------------------------------------------------------------------------
@@ -170,7 +170,8 @@ def describe(pr):
     if pr['kind'] == 'WALL':
         return f"{pr['a']} is {pr['dist_mm']:.2f} mm from a side wall"
     if pr['kind'] == 'MESH':
-        return f"{pr['a']}: the mesh is not a closed solid ({pr['mesh']})"
+        fix = pr.get('fix')
+        return f"{pr['a']}: the mesh is not a closed solid ({pr['mesh']})" + (f". {fix}" if fix else "")
     if pr['kind'] == 'PQ':
         who = f"{pr['a']} and {pr['b']}" if pr['b'] else pr['a']
         return f"{who}: {pr['pq']} ({pr['rule']}, a print-quality note)"
@@ -625,6 +626,77 @@ class BUCKETBUILDER_OT_recheck(Operator):
     def execute(self, context):
         monitor.force_recheck(context.scene)
         return {'FINISHED'}
+
+
+class BUCKETBUILDER_OT_repair_mesh(Operator):
+    """Repair the part's mesh with Blender's own tools, so that it is a closed solid"""
+    bl_idname = "bucketbuilder.repair_mesh"
+    bl_label = "Repair Mesh"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    name: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    @classmethod
+    def description(cls, context, properties):
+        obj = bpy.data.objects.get(properties.name)
+        mon = monitor.get(context.scene)
+        if obj is None or mon is None:
+            return cls.__doc__
+        for d in mon.problems():
+            if d['kind'] == 'MESH' and d['a'] == obj.name and d.get('fix'):
+                steps = [s for s in repair.ORDER
+                         if repair.STEPS[s][0] in d['fix']]
+                lines = [f"{repair.STEPS[s][0]}: {repair.STEPS[s][1]}" for s in steps]
+                return ("Repair the mesh of this part (one undo step; objects sharing the mesh change too):\n"
+                        + "\n".join(lines))
+        return cls.__doc__
+
+    def execute(self, context):
+        obj = bpy.data.objects.get(self.name)
+        if obj is None or obj.type != 'MESH':
+            self.report({'WARNING'}, "No such mesh part")
+            return {'CANCELLED'}
+        if obj.library is not None or (obj.data is not None and obj.data.library is not None):
+            self.report({'WARNING'}, f"{obj.name} is linked from a library: repair it in its own file")
+            return {'CANCELLED'}
+        if context.mode != 'OBJECT':
+            bpy.ops.object.mode_set(mode='OBJECT')
+        dg = context.evaluated_depsgraph_get()
+        h = repair.health_of(obj, dg)
+        det = float(np.linalg.det(np.array(obj.matrix_world)[:3, :3]))
+        steps = repair.steps_for(h, det)
+        if obj.modifiers and any(m.show_viewport for m in obj.modifiers):
+            # (the check reads the mesh with its modifiers; the repair works on the mesh itself)
+            steps = repair.steps_for(_base_health(obj), det) or steps
+        if not steps:
+            self.report({'INFO'}, f"{obj.name}: nothing to repair")
+            return {'FINISHED'}
+        if 'scale' in steps and obj.data.users > 1:
+            self.report({'WARNING'}, f"{obj.name} shares its mesh: Apply Scale needs a single user "
+                                     "(Object > Relations > Make Single User)")
+            return {'CANCELLED'}
+        mon = monitor.get(context.scene)
+        mm = mon.mm_per_unit if mon is not None else 1.0
+        n0, n1 = repair.repair(context, obj, steps, mm_per_unit=mm)
+        left = monitor.health_text(repair.health_of(obj, context.evaluated_depsgraph_get()),
+                                   float(np.linalg.det(np.array(obj.matrix_world)[:3, :3])))
+        done = ", ".join(repair.STEPS[s][0] for s in steps)
+        if left:
+            self.report({'WARNING'}, f"{obj.name}: {done} done; still {left}")
+        else:
+            self.report({'INFO'}, f"{obj.name}: {done} done ({n1 - n0:+d} faces); a closed solid now")
+        return {'FINISHED'}
+
+
+def _base_health(obj):
+    """The mesh check's record of an object's own mesh, without its modifiers."""
+    me = obj.data
+    me.calc_loop_triangles()
+    tri = np.empty(len(me.loop_triangles) * 3, np.int64)
+    me.loop_triangles.foreach_get('vertices', tri)
+    co = np.empty(len(me.vertices) * 3, np.float64)
+    me.vertices.foreach_get('co', co)
+    return monitor.mesh_health(co.reshape(-1, 3), tri.reshape(-1, 3))
 
 
 class BUCKETBUILDER_OT_ignore(Operator):
@@ -1270,6 +1342,7 @@ CLASSES = (
     BUCKETBUILDER_OT_export_3mf,
     BUCKETBUILDER_OT_frame_volume,
     BUCKETBUILDER_OT_recheck,
+    BUCKETBUILDER_OT_repair_mesh,
     BUCKETBUILDER_OT_ignore,
     BUCKETBUILDER_OT_include,
     BUCKETBUILDER_OT_include_all,

@@ -199,8 +199,9 @@ def health_text(h, det):
         said.append('%d non-manifold edge%s' % (bad, 's' if bad != 1 else ''))
     if h.get('touching'):
         said.append('shells touching')
-    if h.get('overlapping'):
-        said.append('shells overlapping')
+    # (shells that overlap are not named, 2026-11-30: they print as one solid, and Blender's own
+    # union of them is no fix that can be offered: on real parts it can leave the mesh far worse;
+    # see docs/DECISIONS.md)
     return ', '.join(said)
 
 
@@ -1611,7 +1612,7 @@ class Monitor:
                 'ignored': muted.get(('W', slot), 0),
             })
         # meshes that are not closed, consistent solids (#29): after the placement problems
-        for slot, text in self.mesh_issues():
+        for slot, text, fix in self.mesh_issues():
             lo, hi = w.O_LO[slot], w.O_HI[slot]
             out.append({
                 'kind': 'MESH',
@@ -1622,6 +1623,7 @@ class Monitor:
                 'approx': False,
                 'inside': 0,
                 'mesh': text,
+                'fix': fix,                                   # (repair.fix_text: what clears it)
                 'key': ('M', w.uid(slot)),
                 'names': (self.name_of(slot), ''),
                 'slots': (slot,),
@@ -1670,21 +1672,26 @@ class Monitor:
         return index
 
     def mesh_issues(self):
-        """[(slot, text)] of the checked parts whose mesh is open, non-manifold or inside out (#29),
+        """[(slot, text, fix)] of the checked parts whose mesh is open, non-manifold or inside out (#29),
         with Check Part Meshes on. Cached per state of the world."""
         if not self.check_mesh:
             return []
         w = self.world
-        key = (w.version, len(self.health), len(w._slot_of))
+        # (O_VER: a part whose mesh or scale changed, even to a mesh whose record is known: a part
+        # repaired into a copy of another one)
+        key = (w.version, len(self.health), len(w._slot_of), int(w.O_VER[:len(w._obj)].sum()))
         cached = getattr(self, '_mesh_cache', None)
         if cached is not None and cached[0] == key:
             return cached[1]
+        from . import repair
         out = []
         for slot in sorted(w._slot_of.values()):
             g = w._obj[slot][1]
-            text = health_text(self.health.get(g.key), float(np.linalg.det(w.O_L[slot])))
+            h = self.health.get(g.key)
+            det = float(np.linalg.det(w.O_L[slot]))
+            text = health_text(h, det)
             if text:
-                out.append((slot, text))
+                out.append((slot, text, repair.fix_text(repair.steps_for(h, det))))
         self._mesh_cache = (key, out)
         return out
 
