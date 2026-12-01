@@ -125,7 +125,48 @@ def step_shot2():
     return 0.2
 
 
-STEPS = [step_setup, step_enable, step_check, step_shot1, step_move, step_after_move, step_shot2]
+def step_dense():
+    # a floor of plates and a thinner shelf higher up: two bands of dense layers (#53)
+    for i in range(12):
+        bpy.ops.mesh.primitive_cube_add(size=40, location=(40 + 45 * (i % 4), 40 + 45 * (i // 4), 2.6))
+        bpy.context.active_object.scale.z = 0.12
+    for i in range(6):
+        bpy.ops.mesh.primitive_cube_add(size=40, location=(40 + 45 * (i % 3), 40 + 45 * (i // 3), 160))
+        bpy.context.active_object.scale.z = 0.12
+    for o in bpy.context.view_layer.objects:
+        o.select_set(False)
+    return 4.0
+
+
+def step_dense_on():
+    st = win().scene.bucket_builder
+    bands = bc.ops.dense_bands(win().scene)
+    log('dense bands:', len(bands))
+    assert len(bands) >= 2, bands
+    with bpy.context.temp_override(window=win(), area=area()):
+        bpy.ops.bucketbuilder.dense_band_step(direction=1)     # (the first press: on, at the densest)
+        bpy.ops.bucketbuilder.dense_band_step(direction=1)     # the next band
+    assert st.show_dense and st.dense_band == 1, (st.show_dense, st.dense_band)
+    for r in area().regions:
+        if r.type == 'UI':
+            with bpy.context.temp_override(window=win(), area=area(), region=r):
+                bpy.ops.view2d.scroll_up(deltay=3000)
+    return 1.0
+
+
+def step_shot3():
+    shot('gui_report_3_dense_band_2')
+    scroll_sidebar()
+    return 0.5
+
+
+def step_shot4():
+    shot('gui_report_4_dense_plot')
+    return 0.2
+
+
+STEPS = [step_setup, step_enable, step_check, step_shot1, step_move, step_after_move, step_shot2,
+         step_dense, step_dense_on, step_shot3, step_shot4]
 
 
 def runner():
