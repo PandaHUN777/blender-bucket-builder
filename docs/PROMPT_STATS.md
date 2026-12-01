@@ -31,7 +31,7 @@ Little things the maintainer asked for or caught, what the status page shows. Co
 
 | Bugs found | UI tweaks | New features | Direction | Total |
 |---|---|---|---|---|
-| 23 | 38 | 38 | 52 | 151 |
+| 25 | 41 | 40 | 53 | 159 |
 
 ## Sessions
 
@@ -41,6 +41,7 @@ line counts once, in the session it came up in.
 
 | Date | Tool and model | Prompts | Steering lines |
 |---|---|---|---|
+| 2026-11-30 (round 2: buckets, dense arrows, badge, smallest box) | Claude Code (workstation), Opus 5.5, sent by an orchestrating session | 1 | 8 |
 | 2026-11-30 | Claude Code (workstation), Opus 5.5, one of three parallel sessions sent by an orchestrating session (density plot, several buckets) | 1 | 6 |
 | 2026-11-30 (packer: box stage, progress) | Claude Code (workstation), Opus 5.5, sent by an orchestrating session | 1 | 4 |
 | 2026-11-30 | Claude Code (workstation), Opus 5.5, display and checks, sent by an orchestrating session | 1 | 6 |
@@ -62,6 +63,14 @@ What the owner decided, corrected, taught, tested or changed in scope that
 the work would not have done on its own, newest first. `docs/TALLY.md` has
 the detail.
 
+- 2026-11-30 [ui]: choosing a bucket in the list should frame the view on it, like View Selected, without changing the selection.
+- 2026-11-30 [feature]: an eye per bucket in the list, to hide buckets without the Outliner (hidden in some templates; many buckets of complex parts slow the viewport).
+- 2026-11-30 [direction]: the first bucket stays undeletable; clearances and checks stay shared across buckets.
+- 2026-11-30 [ui]: he had misunderstood: bring the ◀ ▶ dense-band arrows back, driving the Crosscut section through each band.
+- 2026-11-30 [bug]: the % of the plot's "Density (%)" label looked like "(Z)".
+- 2026-11-30 [ui]: the plot's dots were faint and small.
+- 2026-11-30 [feature]: when all parts fit early while the packer improves, a green ring and words saying Esc now keeps a complete job, letting it run gives a denser pack.
+- 2026-11-30 [bug]: Minimize Box Volume took about 3 s on his laptop for the socket, where Netfabb's is instant.
 - 2026-11-30 [tested][bugs]: a deeper intersection switched the red display from painted surface to chunky voxels (#44).
 - 2026-11-30 [tested][bugs]: red covered surface merely near the other part, with specks far from the clash: red only inside, orange within the clearance (#44).
 - 2026-11-30 [ui]: intersection outlines and collision markers off by default, tint 0.25.

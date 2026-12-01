@@ -273,6 +273,51 @@ on (Claude's choice, to keep #53's Crosscut link without the arrows). The plot's
 its pixels with a small bitmap font (`pack/plot.py`): Blender draws an icon and can't put text over it,
 and the engine stays free of `blf`.
 
+*Corrected the same day:* the owner had misunderstood; the arrows are back, on the Show Dense Layers row
+(`◀ 2 / 3 ▶`, only while the switch is on), and move Crosscut's section from band to band
+(`ops.BUCKETBUILDER_OT_dense_band_step`, `Settings.dense_band`). Turning the switch on still starts at the
+densest band. The arrows no longer move the view (the 1.6.10 ones framed each band from the side): with
+Crosscut the section shows the band, and the band they are at is shaded a little stronger (Claude's
+choice). The plot's "%" was a 5-pixel glyph that blurred into "(Z)" at the sidebar's size: the units now
+follow the axis names without brackets ("Density %", "Height mm") and the % is a 7-pixel glyph with rings.
+
+**Choosing a bucket frames it; an eye hides it (2026-11-30)**
+
+* A pick in the list (`bucket_index`'s update, `buckets.pick`) frames the bucket's volume as View Build
+  Volume does and leaves the selection alone (the owner's request). `activate` writes `bucket_index`
+  without its update, so a click on a part (which switches buckets through the message bus) never moves
+  the view.
+* The eye (`BucketBuilderBucket.hide`, a getter / setter) is the Outliner's eye on the bucket's collection
+  (`LayerCollection.hide_viewport`); the first bucket, which has no collection, hides its parts one by one
+  (`hide_set`, its state in `hide_first`). Chosen over excluding the collection: a hidden part costs no
+  drawing, which is what slows a viewport of many large parts, and showing it again is instant, while an
+  excluded collection leaves the view layer (every part is evaluated again when it comes back) and the
+  Outliner's eye is the convention users know. Over the monitor icon (disable in viewports) for the same
+  reason. Not measured on a real GPU.
+* **The active bucket is always shown** (Claude's decision): the check, report, packer and export all leave
+  hidden parts out (Ignore Hidden Parts), so a hidden active bucket would pack and export nothing. Its eye
+  is grayed out and refuses; choosing a hidden bucket (or deleting the active one, which activates
+  another) shows it. Hiding it in the Outliner is still possible and behaves as hiding parts did before
+  (named in the verdict). Inactive buckets are outside the monitor's scope whether hidden or not.
+
+**Smallest box in a fifth of the time, same frames (2026-11-30)**
+
+The owner measured about 3 s for one socket on his laptop. With the frames kept bit-identical (so packs
+don't change), the time went into: the extreme points along 600 directions (every point times every
+direction, 100 M products for 170 k points), the incremental hull in Python, and 400 angle searches.
+Now: (1) extreme points and hull in the compiled library (`bb_extremes`, `bb_hull`); the extremes sort
+the points into cells and search a cell for a direction only where its box can reach the best point found
+(a few cells per direction); NumPy does the same search (`_extreme_index_cells`) and both sum the
+products left to right, so they agree with each other to the last bit. (2) The angle searches run batched
+(`_frames`). (3) Directions are measured from the lowest bound (hull width along the direction times the
+shadow's area, which the rectangle holds) up, and the rest skipped once their bound passes the best box:
+about 240 of 400 directions on a round part, far fewer on boxy ones. (4) Arrange works on the mesh's own
+coordinates when an object is only turned and evenly scaled, so copies share one memo entry. A 170 k-vertex
+part: 0.73 s to 0.12 s in the engine, Minimize Box Volume 0.89 s to 0.2 s (six linked copies 5.3 s to
+0.4 s) on the workstation; the laptop is about three to four times slower. `tests/test_pack_minbox.py`
+checks the identities (also against measuring every direction). Not done: a faster bound (most of what is
+left is the angle search on round parts), rotating calipers (exact, but would change frames).
+
 **Free parts start from their smallest box when that box is clearly smaller (1.6.5, 2026-11-26)**
 
 The 24 quarter turns of a freely turning part used to start from its principal axes. For open shapes
@@ -366,6 +411,18 @@ Build Report PQ-06 is now a face within 10 degrees of parallel to a side wall, f
 center closer than `WALL_NEAR_MM` (10, assumed) and an area from `WALL_MIN_AREA_MM2` (1000,
 assumed). The packer's soft goal (turn parts so no large face is parallel to a wall anywhere) is
 unchanged; whether it should care about distance too is open.
+
+**"All parts fit" in green while the packer improves; stopping can't freeze Blender (2026-11-30)**
+
+The owner asked that the badge say when the layout already holds every part, so Esc then keeps a complete
+build and letting it run only makes it denser or lower. `packing.progress_view` says "All parts fit" /
+"Esc to keep it (H mm high), or let it improve: up to N s left" once the layout the parts have been
+moved to holds them all (`JOB['placed']`, not the job's own word, which came a moment before the parts
+moved); the badge's ring and headline use the theme's OK green. The window test that took the
+screenshots found a freeze: a stop that came while the worker was inside a long step was killed after
+5 s, and reading the worker's stderr pipe then waited for ever, since the worker's own processes held the
+pipe open. stderr now goes to a file in the job folder, the worker's stage thread sets `cancel` when it
+sees the stop file, and a kill takes the process group (POSIX) or tree (`taskkill /T`, Windows).
 
 ## Tried and abandoned
 

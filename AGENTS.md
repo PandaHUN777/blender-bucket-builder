@@ -32,6 +32,7 @@ Cursor and Gemini CLI read it directly.
     python3 tests/test_pack_quality.py; python3 tests/test_pack_stack.py; python3 tests/test_pack_job.py   # the packer (job: about 20 minutes)
     python3 tests/test_pack_spread.py   # Spread, about 2 minutes
     python3 tests/test_pack_boxes.py    # the box stage: boxes on a grid, rows of round parts
+    python3 tests/test_pack_minbox.py   # the smallest box: compiled = NumPy, the bound skips nothing better
     python3.11 -m compileall -q bucket_builder   # still valid for Blender 4.2's Python
 
     # in Blender: install the add-on into the profile BLENDER_USER_RESOURCES points to,
@@ -653,6 +654,21 @@ from a thread, `packing.progress_view` is the one wording, the build check's bad
 packing (`overlay._packer_badge`, state `('PACK', fraction)`), and `packing.didnt_fit` turns the staged
 note into "N Parts Didn't Fit" after a partial pack. Rotation defaults to Free. Window test:
 `tests/blender_gui_badge.py` (screenshots of the badge). Why and timings: DECISIONS.
+
+**2026-11-30 (round 2; unreleased).** Choosing a bucket in the list frames it (`buckets.pick`; `activate`
+writes `bucket_index` raw so part clicks never move the view); an eye per bucket
+(`BucketBuilderBucket.hide`: the collection's `LayerCollection.hide_viewport`, the first bucket's parts by
+`hide_set`); the active bucket is always shown. The dense-band arrows are back on the Show Dense Layers row
+(`bucketbuilder.dense_band_step`, `Settings.dense_band`), stepping Crosscut's section. Plot: "Density %"
+(the old % glyph read as "(Z)"), larger dots with a dark rim. Badge: "All parts fit" in green while the
+packer improves (`packing.ALL_FIT`, `all_fit()`). Fixed a freeze when a stop killed the worker
+(stderr in a file, process-tree kill, stop seen by the stage thread). Smallest box about 5x faster with
+identical frames: `bb_extremes`, `bb_hull` in `pack/native` (library version 3; rebuild with
+`tools/build_native.sh`), batched angle search, bound-pruned directions, per-mesh memo in Arrange
+(`arrange.min_volume_turn`); `tests/test_pack_minbox.py`. Window tests extended: `blender_gui_buckets.py`
+(pick, eyes), `blender_gui_report.py` (arrows), `blender_gui_badge.py` (all fit, Esc;
+`BB_BADGE_FIT_ONLY=1`). Not measured: the laptop timing of the smallest box, viewport speed with hidden
+buckets on a real GPU.
 
 **Next (2026-11-11, the owner's notes):** issues #28 - #40: overlay
 drawing order, inside-out and non-manifold checks, hidden parts by

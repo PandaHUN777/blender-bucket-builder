@@ -30,20 +30,33 @@ before 1.6.4 are in `AGENTS.md` ("Working notes: state") and the GitHub releases
   mm up the left, Density in % along the bottom). Selecting parts marks their layers: a white ring round
   each of their dots and a faint bar for their own share of the layer.
 * **Dense layers:** the bands are shaded without an outline; Show Dense Layers moved to the top of the
-  Build Report, under Print-Quality Notes, and the ◀ ▶ arrows that stepped through the bands are gone.
-  With Crosscut 0.24.0 or newer, turning it on puts a horizontal section through the middle of the
-  densest band (never over a section of your own; turning it off gives Crosscut its settings back) (#53).
+  Build Report, under Print-Quality Notes, with ◀ 1 / 3 ▶ on its row to step through the bands (the
+  band they are at is shaded a little stronger). With Crosscut 0.24.0 or newer, turning it on puts a
+  horizontal section through the middle of the densest band, and the arrows move the section from band
+  to band (never over a section of your own; turning it off gives Crosscut its settings back) (#53).
+* **Buckets:** choosing a bucket in the list frames it in the viewport (as View Build Volume does)
+  without changing the selection. Each bucket has an eye that hides its parts in the viewport, as the
+  Outliner's eye hides a collection, so many buckets of large parts stop slowing the viewport. The
+  active bucket is always shown: its eye is grayed out, and choosing a hidden bucket shows it.
+* **Layer density plot:** the % of the Density axis read as "(Z)" in the sidebar; the units now follow
+  the axis names without brackets, and the dots are larger, brighter and have a dark rim.
 * **Packer, first layout in seconds for copies of one part:** each part is turned to its smallest box
   first, and copies that do not fit as boxes on a grid are tried lying side by side, packed by their
   round sections (two, one, two, each row in the dips of the one below). Five socket-sized parts that
   needed Keep Trying and minutes now go in on the first click. When not every copy fits, the most that
-  do are the first layout, and the search goes on from there. The smallest box itself is about four
-  times faster (same results).
+  do are the first layout, and the search goes on from there.
+* **Smallest box (Minimize Box Volume, and the packer's first step):** about four times faster on large
+  parts (a part of 170 k vertices: 0.9 s to 0.2 s on the workstation), with the same results; copies
+  and instances of one mesh are worked out once (six copies: 5.3 s to 0.4 s).
 * **Packer progress:** the badge in the viewport becomes the packer's status while it runs: a ring that
   fills and the step it is on ("Analyzing mesh 1 of 1", "Trying simple layouts", "Packing part 2 of
   4", "Improving layout", "Finishing up", "Spreading the parts out"), with a time left only where it is
   known. The panel and the status bar say the same. After a pack that left parts out the badge says
-  "2 Parts Didn't Fit" until anything changes.
+  "2 Parts Didn't Fit" until anything changes. When every part is in and the packer is still looking
+  for a denser or lower layout, the ring and the headline turn green: "All parts fit", "Esc to keep it
+  (230 mm high), or let it improve".
+* **Fixed:** stopping the packer (Esc or Stop Packing) while it was busy inside a long step could
+  freeze Blender for good.
 * **Packer:** Rotation is Free by default.
 
 ## 1.6.10 (2026-11-26)
