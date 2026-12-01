@@ -47,7 +47,8 @@ before 1.6.4 are in `AGENTS.md` ("Working notes: state") and the GitHub releases
   do are the first layout, and the search goes on from there.
 * **Smallest box (Minimize Box Volume, and the packer's first step):** about four times faster on large
   parts (a part of 170 k vertices: 0.9 s to 0.2 s on the workstation), with the same results; copies
-  and instances of one mesh are worked out once (six copies: 5.3 s to 0.4 s).
+  and instances of one mesh are worked out once (six copies: 5.3 s to 0.4 s). Packing free parts ends
+  sooner for the same reason (synthetic test buckets: same layouts, up to six times sooner).
 * **Packer progress:** the badge in the viewport becomes the packer's status while it runs: a ring that
   fills and the step it is on ("Analyzing mesh 1 of 1", "Trying simple layouts", "Packing part 2 of
   4", "Improving layout", "Finishing up", "Spreading the parts out"), with a time left only where it is

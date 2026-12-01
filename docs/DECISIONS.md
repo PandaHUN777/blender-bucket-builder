@@ -315,7 +315,10 @@ about 240 of 400 directions on a round part, far fewer on boxy ones. (4) Arrange
 coordinates when an object is only turned and evenly scaled, so copies share one memo entry. A 170 k-vertex
 part: 0.73 s to 0.12 s in the engine, Minimize Box Volume 0.89 s to 0.2 s (six linked copies 5.3 s to
 0.4 s) on the workstation; the laptop is about three to four times slower. `tests/test_pack_minbox.py`
-checks the identities (also against measuring every direction). Not done: a faster bound (most of what is
+checks the identities (also against measuring every direction). `tools/bench_suite.py --time 15`: every
+layout identical to before (parts, heights, density), and the free-rotation buckets end sooner (pringles
+261 to 43 s, varied-chips 90 to 18 s, tees 35 to 7.5 s, keycaps 13 to 6 s), since every free part asks
+for its smallest box. Not done: a faster bound (most of what is
 left is the angle search on round parts), rotating calipers (exact, but would change frames).
 
 **Free parts start from their smallest box when that box is clearly smaller (1.6.5, 2026-11-26)**
