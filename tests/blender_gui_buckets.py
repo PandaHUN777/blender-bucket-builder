@@ -128,7 +128,48 @@ def step_shot2():
     return 0.2
 
 
-STEPS = [step_setup, step_tab, step_shot1, step_click, step_shot2]
+def step_pick():
+    # choosing bucket 2 in the list (as its row's click sets the index, with the sidebar as context):
+    # the view frames it, the selection stays (Calvin, 2026-11-30)
+    st = scene().bucket_builder
+    r3 = area().spaces.active.region_3d
+    STATE_PICK['before'] = (tuple(r3.view_location), sorted(o.name for o in bpy.context.view_layer.objects if o.select_get()))
+    ui = next(r for r in area().regions if r.type == 'UI')
+    with bpy.context.temp_override(window=win(), area=area(), region=ui):
+        st.bucket_index = 1
+    return 2.0
+
+
+STATE_PICK = {}
+
+
+def step_shot3():
+    st = scene().bucket_builder
+    r3 = area().spaces.active.region_3d
+    loc, sel = STATE_PICK['before']
+    now_sel = sorted(o.name for o in bpy.context.view_layer.objects if o.select_get())
+    lo, hi = bc.buckets.box_mm(st, 1)
+    log('picked bucket 2: active', st.bucket_live, 'view at', tuple(round(v) for v in r3.view_location))
+    assert st.bucket_live == 1 and now_sel == sel, (st.bucket_live, now_sel, sel)
+    assert abs(r3.view_location[0] - 0.5 * (lo[0] + hi[0])) < 1.0, tuple(r3.view_location)
+    shot('gui_buckets_3_picked_and_framed')
+    # the eyes: hide the first and third buckets
+    st.buckets[0].hide = True
+    st.buckets[2].hide = True
+    r3.view_location = (690, 140, 60)
+    r3.view_distance = 1500
+    return 2.0
+
+
+def step_shot4():
+    st = scene().bucket_builder
+    assert st.buckets[0].hide and st.buckets[2].hide and not st.buckets[1].hide
+    assert not bpy.data.objects['part-001'].visible_get() and not bpy.data.objects['part-101'].visible_get()
+    shot('gui_buckets_4_two_hidden')
+    return 0.2
+
+
+STEPS = [step_setup, step_tab, step_shot1, step_click, step_shot2, step_pick, step_shot3, step_shot4]
 
 
 def runner():
