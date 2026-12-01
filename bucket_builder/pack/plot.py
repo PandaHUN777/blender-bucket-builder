@@ -11,7 +11,7 @@ import numpy as np
 
 from . import metrics
 
-BAR = (0.45, 0.62, 0.85)
+BAR = (0.5, 0.7, 1.0)
 LINE = (1.0, 0.82, 0.25)
 GRID = (0.7, 0.7, 0.7)
 BACK = (0.0, 0.0, 0.0)
@@ -173,7 +173,7 @@ def profile_pixels(rep, size=256, selected=None, scale=2):
         bar = (xx < (share / xmax * w)[band_of_row][:, None]).astype(np.float32)
         _blend(canvas, bar, PICK, 0.22)
     # one dot per band, at its height and density
-    r = 1.6 if used < h / 3 else 1.1
+    r = 2.8 if used < h / 4 else 2.2 if used < h / 2 else 1.7   # (legible in the sidebar; the owner, 2026-11-30)
     ys = (np.arange(used) + 0.5) / used * h - 0.5
     xs = d / xmax * w
     color = np.zeros((used, 3), np.float32) + np.asarray(BAR, np.float32)
@@ -190,9 +190,12 @@ def profile_pixels(rep, size=256, selected=None, scale=2):
             mask[y0:y1, x0:x1] = np.maximum(mask[y0:y1, x0:x1], f(dd))
         return mask
 
+    # a dark rim under every dot first, so dots read over the grid, the mean line and each other
+    everything = np.ones(used, bool)
+    _blend(canvas, stamp(everything, lambda dd: np.clip(r + 1.5 - dd, 0.0, 1.0)), BACK, 0.55)
     for c in {tuple(v) for v in color.tolist()}:
         sel = np.all(color == np.asarray(c, np.float32), axis=1)
-        _blend(canvas, stamp(sel, lambda dd: np.clip(r + 0.5 - dd, 0.0, 1.0)), c, 0.95)
+        _blend(canvas, stamp(sel, lambda dd: np.clip(r + 0.5 - dd, 0.0, 1.0)), c, 1.0)
     if picked.any():
         ring = r + 1.8
         _blend(canvas, stamp(picked, lambda dd: np.clip(1.0 - np.abs(dd - ring), 0.0, 1.0)), PICK, 0.95)
@@ -203,9 +206,9 @@ def profile_pixels(rep, size=256, selected=None, scale=2):
     img[y0:y0 + h, x0:x0 + w] = canvas
     # the axes' words: under the plot left to right, left of it bottom to top
     top = used * rep.band
-    under = _axis_line(w, '0', 'Density (%)', _end(xmax * 100.0), scale)[::-1]
+    under = _axis_line(w, '0', 'Density  %', _end(xmax * 100.0), scale)[::-1]
     _blend(img[1:1 + under.shape[0], x0:x0 + w], under, TEXT, 1.0)
-    side = np.rot90(_axis_line(h, '0', 'Height (mm)', _end(top), scale))[::-1]
+    side = np.rot90(_axis_line(h, '0', 'Height  mm', _end(top), scale))[::-1]
     _blend(img[y0:y0 + h, 1:1 + side.shape[1]], side, TEXT, 1.0)
     # premultiply by alpha, as Blender wants the pixels of an icon
     img[..., :3] *= img[..., 3:]
