@@ -3,7 +3,7 @@
 Versions are tagged `vX.Y.Z` on GitHub, each with a pre-release and its zip. Notes on versions
 before 1.6.4 are in `AGENTS.md` ("Working notes: state") and the GitHub releases.
 
-## Unreleased
+## 1.7.0 (2026-11-30)
 
 * **Collisions are painted where they really are** (#44): once the parts stop moving, red hatching
   (now the same style as the out-of-volume hatching) covers only the surface of each part that is
