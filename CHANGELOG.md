@@ -20,6 +20,12 @@ before 1.6.4 are in `AGENTS.md` ("Working notes: state") and the GitHub releases
   (Print Quality First, Fewest Buckets, Current Settings), each as a row of buckets in its own color, live,
   side by side; a table gives each layout's buckets, height, density and flat-face notes, and Keep moves
   the parts to the chosen layout and deletes the others' copies.
+* **Minimize Box Volume about seven times faster** (#58): about 30 ms instead of 0.2 s on the
+  workstation for a part of 170 k vertices, through Blender. The hull is built by quickhull, each
+  hull face direction gets the exact smallest rectangle (rotating calipers) instead of a search over
+  angles, the principal and own axes are tried too, and Blender's vertex positions are read through
+  the position attribute (0.2 ms instead of 21 ms). Boxes are as small or smaller on every test
+  shape; the packer's first stage uses the same search.
 
 ## 1.7.0 (2026-11-30)
 

@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The smallest box (pack/minbox.py): the compiled extreme points and hull give exactly what NumPy
-gives, the cell search finds the same extreme points as every point against every direction, the
-bound that skips directions picks the box measuring them all would, and how long it takes.
+"""The smallest box (pack/minbox.py): the compiled extreme points give exactly what NumPy gives, the
+cell search finds the same extreme points as every point against every direction, the compiled
+quickhull makes the same hull as NumPy's incremental one, the compiled rotating calipers give the
+same rectangles as trying every outline edge in NumPy, the bound that skips directions picks the
+box measuring them all would, and how long it takes.
 
     python3 tests/test_pack_minbox.py        (synthetic shapes only)
 """
@@ -54,17 +56,12 @@ def directions(n=600):
 
 
 def exhaustive(P):
-    """The box over every hull direction, no bound (what the bound must agree with)."""
+    """The smallest box over every hull direction, no bound (what the bound must agree with)."""
     hv, nrm, area, tri = minbox._hull_faces(P)
     dirs, _ = minbox._directions(nrm, area, minbox.MAX_NORMALS)
-    F = minbox._frames(dirs, hv, minbox._silhouettes(nrm, tri, len(hv), dirs))
-    p = np.matmul(hv[None], F.transpose(0, 2, 1))
-    v = (p.max(axis=1) - p.min(axis=1)).prod(axis=1)
-    best = None
-    for j in range(len(dirs)):
-        if best is None or v[j] < best[0] - 1e-12 * v[j]:
-            best = (v[j], j)
-    return best[0]
+    ev, ef = minbox._edges(tri)
+    F, v, n = minbox._box_dirs_numpy(hv, ev, ef, nrm, dirs, np.zeros(len(dirs)))
+    return float(v.min())
 
 
 def box_volume(P, F):
@@ -90,7 +87,9 @@ def main():
         t = time.perf_counter()
         F = minbox.rotation_min_volume(P)
         dt = time.perf_counter() - t
-        H = minbox._hull_faces(P)
+        hv, nrm, area, tri = minbox._hull_faces(P)
+        E = minbox._edges(tri)
+        check(E is not None, '%s: the hull is closed' % name)
         if have:
             keep = native.lib
             native.lib = None
@@ -102,12 +101,36 @@ def main():
                 H2 = minbox._hull_faces(P)
             finally:
                 native.lib = keep
-            check(np.array_equal(F, F2) and all(np.array_equal(a, b) for a, b in zip(H, H2)),
-                  '%s: compiled and NumPy give the same hull and box (%.3f s, %.3f s)' % (name, dt, dt2))
+            same = (np.array_equal(np.unique(hv, axis=0), np.unique(H2[0], axis=0))
+                    and abs(area.sum() - H2[2].sum()) <= 1e-9 * area.sum())
+            check(same, '%s: quickhull and NumPy make the same hull (%d vertices)' % (name, len(hv)))
+            check(abs(box_volume(P, F) - box_volume(P, F2)) <= 1e-9 * box_volume(P, F),
+                  '%s: compiled and NumPy give the same box (%.3f s, %.3f s)' % (name, dt, dt2))
+            dirs, _ = minbox._directions(nrm, area, minbox.MAX_NORMALS)
+            Fc, vc, _ = native.box_dirs(hv, E[0], E[1], nrm, np.zeros(len(nrm)), dirs, minbox.SIDE_TOL)
+            Fn, vn, _ = minbox._box_dirs_numpy(hv, E[0], E[1], nrm, dirs, np.zeros(len(dirs)))
+            tc = np.array([box_volume(hv, f) for f in Fc])
+            check(np.allclose(tc, vn, rtol=1e-9, atol=0) and np.allclose(vc, tc, rtol=1e-9, atol=0),
+                  '%s: calipers = every outline edge, for all %d directions' % (name, len(dirs)))
         minbox._CACHE.clear()
         ex = exhaustive(P)
-        hv = minbox._hull_faces(P)[0]
-        check(abs(box_volume(hv, F) - ex) <= 1e-9 * ex, '%s: the bound skips no better direction (%.3f s)' % (name, dt))
+        hv, nrm, area, tri = minbox._hull_faces(P)
+        dirs, _ = minbox._directions(nrm, area, minbox.MAX_NORMALS)
+        ev, ef = minbox._edges(tri)
+        Fb, vb, nb = minbox._box_dirs_numpy(hv, ev, ef, nrm, dirs, np.zeros(len(dirs)))
+        proj = hv @ dirs.T
+        lower = (proj.max(axis=0) - proj.min(axis=0)) * (0.5 * np.abs(nrm @ dirs.T).T @ area)
+        o = np.argsort(lower, kind='stable')
+        Fn, vn, nn = minbox._box_dirs_numpy(hv, ev, ef, nrm, dirs[o], lower[o])
+        check(abs(vn.min() - ex) <= 1e-9 * ex, '%s: the bound skips no better direction, NumPy (%d of %d measured)'
+              % (name, nn, len(dirs)))
+        if have:
+            Fc, vc, nc = native.box_dirs(hv, ev, ef, nrm, area, dirs, minbox.SIDE_TOL)
+            check(abs(vc.min() - ex) <= 1e-9 * ex, '%s: the bound skips no better direction, compiled (%d of %d)'
+                  % (name, nc, len(dirs)))
+        # the box chosen is at least as small, on every point, as the best face box
+        check(box_volume(P, F) <= box_volume(P, Fb[int(np.argmin(vb))]) * (1 + 1e-9),
+              '%s: no larger than the best face box (%.3f s)' % (name, dt))
         check(abs(np.linalg.det(F) - 1.0) < 1e-9, '%s: a rotation' % name)
     print()
     if FAILS:

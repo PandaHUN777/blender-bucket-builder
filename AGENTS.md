@@ -54,6 +54,7 @@ Cursor and Gemini CLI read it directly.
 
     # timings and comparisons
     python3 tests/bench_pack_metrics.py  # report timings at 60 x 1 M and 5 x 20 M triangles
+    python3 tools/bench_minbox.py        # smallest-box methods: time and volume (--mesh part.stl, local only)
     python3 tests/bench.py --quick       # build-sized scenes (--storm: import into a full build)
     python3 tests/bench_scale.py parts 20 1500000             # 30 M triangles
     python3 tests/bench_scale.py instances 600 300000 12 2    # 180 M, 2 GB limit

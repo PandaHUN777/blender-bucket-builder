@@ -300,6 +300,59 @@ follow the axis names without brackets ("Density %", "Height mm") and the % is a
   another) shows it. Hiding it in the Outliner is still possible and behaves as hiding parts did before
   (named in the verdict). Inactive buckets are outside the monitor's scope whether hidden or not.
 
+**Smallest box by rotating calipers on the hull's faces, plus the principal axes (2026-12-01, #58)**
+
+The owner still measured about 3 s for Minimize Box Volume on one socket on his laptop, against
+0.04 s for Houdini's Bound SOP (oriented box, points only), which follows a slider live, and Netfabb,
+near-instant. SideFX's forum describes that box as the principal axes of the points (covariance
+eigenvectors), not the smallest box, which explains its speed. Where the time went on the
+workstation (a 338 k-triangle organic part, through Blender, 0.2 s): reading the vertices as float64
+through `vertices` "co" (a tenth), the extreme points (a tenth), the incremental hull, which tests
+every face for every point (a twentieth), and the angle search over up to 400 face directions,
+each a 91 + 81 angle grid in NumPy (more than half).
+
+Looked for first (WORKING_STYLE 1): Open3D (MIT) has Jylänki's exact algorithm and an approximation,
+ApproxMVBB (MPL-2.0, C++) the Barequet-Har-Peled approximation, trimesh (MIT) face directions with
+2-D rectangles; none can be loaded from Blender's bundled Python, so the method is ours, in the
+compiled library with a NumPy fallback. `tools/bench_minbox.py` compares five families; workstation,
+warm, volume against the best any method or a long reference search found (on every point):
+
+| Method | cube 21 k | bar 330 k | capsule 99 k | torus 100 k | blob 150 k | rough tray 72 k |
+|---|---|---|---|---|---|---|
+| angle search (1.7.0) | 3 ms, 0 % | 45 ms, 0 % | 76 ms, +0.38 % | 42 ms, +0.32 % | 124 ms, +0.08 % | 6 ms, +2.3 % |
+| principal axes only | 1 ms, 0 % | 1 ms, 0 % | 1 ms, 0 % | 1 ms, 0 % | 1 ms, +10 % | 1 ms, +0.3 % |
+| principal axes + local search (Nelder-Mead) | 10 ms, 0 % | 34 ms, 0 % | 28 ms, +0.30 % | 24 ms, +0.23 % | 34 ms, +5.3 % | 13 ms, +2.1 % |
+| 200 sampled directions + local search | 20 ms, 0 % | 70 ms, 0 % | 70 ms, +0.30 % | 76 ms, +0.24 % | 78 ms, +0.04 % | 25 ms, +2.1 % |
+| face directions + calipers, NumPy | 3 ms, 0 % | 404 ms, 0 % | 99 ms, +0.37 % | 114 ms, +0.32 % | 95 ms, +0.08 % | 10 ms, +2.3 % |
+| face directions + calipers, compiled | 3 ms, 0 % | 23 ms, 0 % | 23 ms, +0.37 % | 20 ms, +0.32 % | 18 ms, +0.08 % | 5 ms, +2.3 % |
+| same on a hull of 300 directions | 2 ms, 0 % | 18 ms, +0.46 % | 14 ms, +1.1 % | 13 ms, +0.77 % | 12 ms, +0.45 % | 4 ms, +1.1 % |
+| **shipped**: compiled calipers, best 3 + principal + own axes on every point | 5 ms, 0 % | 29 ms, 0 % | 23 ms, 0 % | 18 ms, 0 % | 22 ms, +0.08 % | 8 ms, 0 % |
+| shipped, cold (first call in a fresh process) | 14 ms | 45 ms | 35 ms | 29 ms | 34 ms | 18 ms |
+
+(The NumPy rows above measure every direction; the shipped NumPy fallback uses the bound and takes
+about 0.3 s on a part of 170 k vertices.) On the owner's socket (local) the shipped box is the same as
+1.7.0's to 0.01 %, the engine about four times faster, and Minimize Box Volume through Blender about
+seven times faster (about 30 ms warm, 40 ms cold on the workstation; the laptop is about three times
+slower, so about 0.1 s). Principal axes alone, Houdini's box, are fast but 10 % larger on organic
+parts; local searches stay in the basin they start in.
+
+What the shipped search does: extreme points along 600 directions plus the own and principal axes
+(the compiled search now starts each direction from the points found for its neighbors, and groups
+cells in blocks: about 2x faster), quickhull with conflict lists (`bb_quickhull`: 2 ms instead of
+8-15 ms, same hull), and per face direction (`bb_box_dirs`) the shadow's outline from the edges
+between faces turned toward and away from it, a monotone-chain hull and rotating calipers (exact,
+where the grid was within about 0.03 degrees), measured from the lowest bound up as before (often
+only a handful of the 400 directions). The best three, the principal axes and the own axes are then
+measured on every point (`bb_box_extents`, one pass): the hull's extreme points come from sampled
+directions, so the box tightest on it can be a little loose on the part (that was the 0.3 % on the
+capsule and torus and the 2 % on the rough tray). NumPy gives the same candidates and box. Blender's
+vertex positions are read as float32 through the position attribute (0.2 ms instead of 21 ms), the
+memo key is a CRC-32 and the sum instead of SHA-1, and the turn's pivot comes from the hull's box
+instead of every world point. Frames change from 1.7.0's (exact angles instead of the grid's, and
+sometimes the principal or own axes), so packs of free parts can differ slightly; `tools/bench_suite.py --time 15` gave the same layouts
+(parts, heights, density) as before on every bucket, and five of the owner's sockets still go in
+on the first click (local test). Not done: threads in the extreme points (still about half the time).
+
 **Smallest box in a fifth of the time, same frames (2026-11-30)**
 
 The owner measured about 3 s for one socket on his laptop. With the frames kept bit-identical (so packs

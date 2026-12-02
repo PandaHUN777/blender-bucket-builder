@@ -35,15 +35,26 @@ HELPER_NAME = "Build Volume (snap)"
 # geometry of a part
 # ---------------------------------------------------------------------------
 
+def _positions(me):
+    """A mesh's vertex positions (n, 3) float64. Read as float32 from the position attribute, which
+    Blender copies in one go (2026-12-01: 0.2 ms instead of 21 ms for 170 k vertices through
+    vertices' "co" into float64)."""
+    n = len(me.vertices)
+    co = np.empty(n * 3, dtype=np.float32)
+    att = me.attributes.get('position') if hasattr(me, 'attributes') else None
+    if att is not None and att.data_type == 'FLOAT_VECTOR' and att.domain == 'POINT':
+        att.data.foreach_get('vector', co)
+    else:
+        me.vertices.foreach_get('co', co)
+    return co.reshape(n, 3).astype(np.float64)
+
+
 def _world_mesh(obj, depsgraph, triangles=False):
     """(vertices (n, 3) float64 in world space, triangles (m, 3) or None)."""
     ob = obj.evaluated_get(depsgraph)
     me = ob.to_mesh()
     try:
-        n = len(me.vertices)
-        co = np.empty(n * 3, dtype=np.float64)
-        me.vertices.foreach_get('co', co)
-        co = co.reshape(n, 3)
+        co = _positions(me)
         tris = None
         if triangles:
             me.calc_loop_triangles()
@@ -215,27 +226,26 @@ class BUCKETBUILDER_OT_drop_to_floor(_PartsOperator, Operator):
 
 
 def min_volume_turn(obj, depsgraph):
-    """(world rotation to the part's smallest box, its world vertices). Worked out on the mesh's own
-    coordinates when the object is only turned and evenly scaled, so copies and instances of one
-    mesh, however placed, share one result (minbox remembers the last few meshes)."""
+    """(world rotation to the part's smallest box, world points whose box is the part's: its hull's
+    vertices). Worked out on the mesh's own coordinates when the object is only turned and evenly
+    scaled, so copies and instances of one mesh, however placed, share one result (minbox
+    remembers the last few meshes)."""
     ob = obj.evaluated_get(depsgraph)
     me = ob.to_mesh()
     try:
-        n = len(me.vertices)
-        co = np.empty(n * 3, dtype=np.float64)
-        me.vertices.foreach_get('co', co)
-        co = co.reshape(n, 3)
+        co = _positions(me)
     finally:
         ob.to_mesh_clear()
     M = np.array(obj.matrix_world, dtype=np.float64)
     A = M[:3, :3]
-    world = co @ A.T + M[:3, 3]
-    s = float(np.cbrt(np.linalg.det(A))) if np.linalg.det(A) > 0 else 0.0
+    det = float(np.linalg.det(A))
+    s = float(np.cbrt(det)) if det > 0 else 0.0
     if s > 0 and np.allclose(A.T @ A, (s * s) * np.eye(3), rtol=0.0, atol=1e-5 * s * s):
         # (an even scale changes no box's shape: the mesh's own coordinates as they are, so the
         # memo matches whatever the copy's scale and turn)
-        return rotation_min_volume(co) @ (A / s).T, world
-    return rotation_min_volume(world), world
+        R, hv = rotation_min_volume(co, with_hull=True)
+        return R @ (A / s).T, hv @ A.T + M[:3, 3]
+    return rotation_min_volume(co @ A.T + M[:3, 3], with_hull=True)
 
 
 class BUCKETBUILDER_OT_minimize_box(_PartsOperator, Operator):

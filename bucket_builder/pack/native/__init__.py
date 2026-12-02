@@ -42,9 +42,17 @@ def _load():
         L.bb_extremes.argtypes = [P, ctypes.c_int64, P, ctypes.c_int64, P, P]
         L.bb_hull.argtypes = [P, ctypes.c_int64, P, P, ctypes.c_double, P, P, ctypes.c_int64]
         L.bb_hull.restype = ctypes.c_int64
+    if v >= 4:
+        L.bb_quickhull.argtypes = [P, ctypes.c_int64, P, P, ctypes.c_double, P, P, ctypes.c_int64]
+        L.bb_quickhull.restype = ctypes.c_int64
+        L.bb_box_dirs.argtypes = [P, ctypes.c_int64, P, P, ctypes.c_int64, P, P, ctypes.c_int64, P,
+                                  ctypes.c_int64, ctypes.c_double, P, P]
+        L.bb_box_dirs.restype = ctypes.c_int64
+        L.bb_box_extents.argtypes = [P, ctypes.c_int64, P, ctypes.c_int64, P]
     if v >= 2:
         lib = L
         lib.has_extremes = v >= 3
+        lib.has_box = v >= 4
 
 
 _load()
@@ -139,3 +147,47 @@ def hull(points, init, inside, eps):
     if n < 0:
         return None
     return F[:n], N[:n]
+
+
+def quickhull(points, init, inside, eps):
+    """The convex hull's faces (counter-clockwise from outside) and unit outward normals, by
+    quickhull; None without a library that has it, or if the hull came out broken."""
+    if lib is None or not getattr(lib, 'has_box', False):
+        return None
+    p = _f64(points)
+    ini = np.ascontiguousarray(init, dtype=np.int64)
+    ins = _f64(inside)
+    cap = 2 * len(p) + 8
+    F = np.zeros((cap, 3), np.int64)
+    N = np.zeros((cap, 3))
+    n = lib.bb_quickhull(_p(p), len(p), _p(ini), _p(ins), float(eps), _p(F), _p(N), cap)
+    if n < 0:
+        return None
+    return F[:n], N[:n]
+
+
+def box_dirs(hv, ev, ef, nrm, area, dirs, tol):
+    """minbox._box_dirs: (frames (n, 3, 3), volumes (n,), how many were measured), or None without
+    a library that has it."""
+    if lib is None or not getattr(lib, 'has_box', False):
+        return None
+    hv, nrm, area, dirs = _f64(hv), _f64(nrm), _f64(area), _f64(dirs)
+    ev = np.ascontiguousarray(ev, dtype=np.int64)
+    ef = np.ascontiguousarray(ef, dtype=np.int64)
+    F = np.zeros((len(dirs), 3, 3))
+    v = np.full(len(dirs), np.inf)
+    n = lib.bb_box_dirs(_p(hv), len(hv), _p(ev), _p(ef), len(ev), _p(nrm), _p(area), len(nrm), _p(dirs),
+                        len(dirs), float(tol), _p(F), _p(v))
+    if n < 0:
+        return None
+    return F, v, n
+
+
+def box_extents(points, frames):
+    """The points' extents in each frame (at most 16): (n, 3), or None without a library that has it."""
+    if lib is None or not getattr(lib, 'has_box', False) or len(frames) > 16:
+        return None
+    p, F = _f64(points), _f64(frames)
+    out = np.zeros((len(F), 3))
+    lib.bb_box_extents(_p(p), len(p), _p(F), len(F), _p(out))
+    return out

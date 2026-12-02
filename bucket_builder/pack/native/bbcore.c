@@ -20,7 +20,7 @@
 
 #define EDGE 1e-7
 
-API int bb_version(void) { return 3; }
+API int bb_version(void) { return 4; }
 
 /* ------------------------------------------------------------ subdivision */
 
@@ -234,31 +234,48 @@ API int bb_outside(const uint8_t *blocked, uint8_t *out, const int64_t *dims) {
 
 /* For each direction d[j] (n of them), the index of the point furthest along it and of the point
  * furthest against it: the first such point, as NumPy's argmax gives. The points are sorted into
- * cells (a counting sort); a cell's box bounds what its points reach along a direction, so a cell
- * is searched for a direction only if its box reaches the best point found so far: a few cells per
- * direction instead of every point (minbox._extreme_index_cells is the NumPy version). */
+ * fine cells grouped in coarse blocks of 4 x 4 x 4 (a counting sort); a box bounds what its points
+ * reach along a direction, so per direction only the blocks, then the cells in them, that reach the
+ * best point known are searched (2026-12-01: the blocks, and a first point from nearby directions,
+ * made it about twice as fast). minbox._extreme_index_cells is the NumPy version. */
 static void extremes_side(const double *xs, const double *ys, const double *zs, const int64_t *orig,
-                          const int64_t *cstart, const double *cbox, int64_t nc, const double *d, int64_t n,
-                          double sign, int64_t *out) {
+                          const int64_t *where, const int64_t *cstart, const double *cbox, int64_t nc,
+                          const int64_t *bstart, const double *bbox, int64_t nb,
+                          const double *d, int64_t n, double sign, int64_t *out) {
     for (int64_t j = 0; j < n; j++) {
         const double dx = sign * d[3 * j], dy = sign * d[3 * j + 1], dz = sign * d[3 * j + 2];
         const double ax = fabs(dx), ay = fabs(dy), az = fabs(dz);
-        /* a first point: the one of each cell nearest its far side's middle is not known, so take
-         * each cell's first point, and the best of those */
+        /* a first point: the best of the points already found for directions close to this one
+         * (on a Fibonacci sphere, those a Fibonacci number of steps back), else of each cell's
+         * first point. Only where the search starts: the point found is the same. */
         double best = -INFINITY;
         int64_t bi = 0;
-        for (int64_t c = 0; c < nc; c++) {
-            int64_t k = cstart[c];
-            double v = dx * xs[k] + dy * ys[k] + dz * zs[k];
-            if (v > best || (v == best && orig[k] < bi)) { best = v; bi = orig[k]; }
-        }
-        for (int64_t c = 0; c < nc; c++) {
-            const double *b = cbox + 6 * c;   /* center, half size */
-            double up = dx * b[0] + dy * b[1] + dz * b[2] + (ax * b[3] + ay * b[4] + az * b[5]);
-            if (up < best - 1e-9 * (fabs(best) + 1.0)) continue;
-            for (int64_t k = cstart[c]; k < cstart[c + 1]; k++) {
+        if (j >= 8) {
+            static const int64_t back[] = {1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233};
+            for (int b = 0; b < 12 && back[b] <= j; b++) {
+                int64_t k = where[out[j - back[b]]];
                 double v = dx * xs[k] + dy * ys[k] + dz * zs[k];
                 if (v > best || (v == best && orig[k] < bi)) { best = v; bi = orig[k]; }
+            }
+        } else {
+            for (int64_t c = 0; c < nc; c++) {
+                int64_t k = cstart[c];
+                double v = dx * xs[k] + dy * ys[k] + dz * zs[k];
+                if (v > best || (v == best && orig[k] < bi)) { best = v; bi = orig[k]; }
+            }
+        }
+        for (int64_t q = 0; q < nb; q++) {
+            const double *b = bbox + 6 * q;
+            double up = dx * b[0] + dy * b[1] + dz * b[2] + (ax * b[3] + ay * b[4] + az * b[5]);
+            if (up < best - 1e-9 * (fabs(best) + 1.0)) continue;
+            for (int64_t c = bstart[q]; c < bstart[q + 1]; c++) {
+                const double *cb = cbox + 6 * c;   /* center, half size */
+                double cu = dx * cb[0] + dy * cb[1] + dz * cb[2] + (ax * cb[3] + ay * cb[4] + az * cb[5]);
+                if (cu < best - 1e-9 * (fabs(best) + 1.0)) continue;
+                for (int64_t k = cstart[c]; k < cstart[c + 1]; k++) {
+                    double v = dx * xs[k] + dy * ys[k] + dz * zs[k];
+                    if (v > best || (v == best && orig[k] < bi)) { best = v; bi = orig[k]; }
+                }
             }
         }
         out[j] = bi;
@@ -274,9 +291,12 @@ API void bb_extremes(const double *p, int64_t m, const double *d, int64_t n, int
             if (v < mn[a]) mn[a] = v;
             if (v > mx[a]) mx[a] = v;
         }
-    int64_t res = (int64_t)cbrt((double)m / 64.0);
-    if (res < 1) res = 1;
-    if (res > 96) res = 96;
+    /* blocks per side (rb), each 4 x 4 x 4 cells: about 8 points per cell of a full cube's grid,
+     * which for a surface is a few dozen points per occupied cell */
+    int64_t rb = (int64_t)cbrt((double)m / 512.0);
+    if (rb < 1) rb = 1;
+    if (rb > 24) rb = 24;
+    const int64_t res = 4 * rb;
     double sc[3];
     for (int a = 0; a < 3; a++) sc[a] = mx[a] > mn[a] ? res / (mx[a] - mn[a]) : 0.0;
     int64_t ncell = res * res * res;
@@ -286,7 +306,12 @@ API void bb_extremes(const double *p, int64_t m, const double *d, int64_t n, int
     double *x = (double *)malloc(sizeof(double) * m * 3);
     int64_t *cstart = (int64_t *)malloc(sizeof(int64_t) * (ncell + 1));
     double *cbox = (double *)malloc(sizeof(double) * 6 * ncell);
-    if (!cid || !cnt || !orig || !x || !cstart || !cbox) goto done;
+    int64_t *cblock = (int64_t *)malloc(sizeof(int64_t) * ncell);
+    int64_t *bstart = (int64_t *)malloc(sizeof(int64_t) * (ncell + 1));
+    double *bbox = (double *)malloc(sizeof(double) * 6 * ncell);
+    int64_t *where = (int64_t *)malloc(sizeof(int64_t) * m);   /* a point's place in the sorted order */
+    int64_t *pos = (int64_t *)malloc(sizeof(int64_t) * ncell);
+    if (!cid || !cnt || !orig || !x || !cstart || !cbox || !cblock || !bstart || !bbox || !where || !pos) goto done;
     for (int64_t i = 0; i < m; i++) {
         int64_t q[3];
         for (int a = 0; a < 3; a++) {
@@ -294,17 +319,17 @@ API void bb_extremes(const double *p, int64_t m, const double *d, int64_t n, int
             if (q[a] >= res) q[a] = res - 1;
             if (q[a] < 0) q[a] = 0;
         }
-        cid[i] = (q[0] * res + q[1]) * res + q[2];
+        /* block-major: the cells of one block next to each other */
+        int64_t blk = ((q[0] >> 2) * rb + (q[1] >> 2)) * rb + (q[2] >> 2);
+        cid[i] = blk * 64 + ((q[0] & 3) * 4 + (q[1] & 3)) * 4 + (q[2] & 3);
         cnt[cid[i] + 1]++;
     }
     for (int64_t c = 0; c < ncell; c++) cnt[c + 1] += cnt[c];
     /* occupied cells, in order; points placed by cell keeping their order (stable) */
     int64_t nc = 0;
-    int64_t *pos = (int64_t *)malloc(sizeof(int64_t) * ncell);
-    if (!pos) goto done;
     for (int64_t c = 0; c < ncell; c++) {
         pos[c] = cnt[c];
-        if (cnt[c + 1] > cnt[c]) cstart[nc++] = cnt[c];
+        if (cnt[c + 1] > cnt[c]) { cblock[nc] = c >> 6; cstart[nc++] = cnt[c]; }
     }
     cstart[nc] = m;
     double *xs = x, *ys = x + m, *zs = x + 2 * m;
@@ -313,7 +338,8 @@ API void bb_extremes(const double *p, int64_t m, const double *d, int64_t n, int
         xs[k] = p[3 * i]; ys[k] = p[3 * i + 1]; zs[k] = p[3 * i + 2];
         orig[k] = i;
     }
-    free(pos);
+    int64_t nb = 0;
+    double blo[3], bhi[3];
     for (int64_t c = 0; c < nc; c++) {
         double lo3[3] = {INFINITY, INFINITY, INFINITY}, hi3[3] = {-INFINITY, -INFINITY, -INFINITY};
         for (int64_t k = cstart[c]; k < cstart[c + 1]; k++) {
@@ -327,11 +353,31 @@ API void bb_extremes(const double *p, int64_t m, const double *d, int64_t n, int
             cbox[6 * c + a] = 0.5 * (lo3[a] + hi3[a]);
             cbox[6 * c + 3 + a] = 0.5 * (hi3[a] - lo3[a]);
         }
+        if (c == 0 || cblock[c] != cblock[c - 1]) {          /* a new block */
+            if (c) for (int a = 0; a < 3; a++) {
+                bbox[6 * (nb - 1) + a] = 0.5 * (blo[a] + bhi[a]);
+                bbox[6 * (nb - 1) + 3 + a] = 0.5 * (bhi[a] - blo[a]);
+            }
+            bstart[nb++] = c;
+            for (int a = 0; a < 3; a++) { blo[a] = lo3[a]; bhi[a] = hi3[a]; }
+        } else {
+            for (int a = 0; a < 3; a++) {
+                if (lo3[a] < blo[a]) blo[a] = lo3[a];
+                if (hi3[a] > bhi[a]) bhi[a] = hi3[a];
+            }
+        }
     }
-    extremes_side(xs, ys, zs, orig, cstart, cbox, nc, d, n, 1.0, hi);
-    extremes_side(xs, ys, zs, orig, cstart, cbox, nc, d, n, -1.0, lo);
+    for (int a = 0; a < 3; a++) {
+        bbox[6 * (nb - 1) + a] = 0.5 * (blo[a] + bhi[a]);
+        bbox[6 * (nb - 1) + 3 + a] = 0.5 * (bhi[a] - blo[a]);
+    }
+    bstart[nb] = nc;
+    for (int64_t k = 0; k < m; k++) where[orig[k]] = k;
+    extremes_side(xs, ys, zs, orig, where, cstart, cbox, nc, bstart, bbox, nb, d, n, 1.0, hi);
+    extremes_side(xs, ys, zs, orig, where, cstart, cbox, nc, bstart, bbox, nb, d, n, -1.0, lo);
 done:
-    free(cid); free(cnt); free(orig); free(x); free(cstart); free(cbox);
+    free(cid); free(cnt); free(orig); free(x); free(cstart); free(cbox); free(cblock); free(bstart);
+    free(bbox); free(where); free(pos);
 }
 
 /* ------------------------------------------------------------ convex hull (pack/minbox.py) */
@@ -451,4 +497,359 @@ API int64_t bb_hull(const double *P, int64_t m, const int64_t *init, const doubl
 done:
     free(h.F); free(h.N); free(h.C); free(h.alive); free(seen); free(ea); free(eb); free(el);
     return res;
+}
+
+/* ------------------------------------------------------------ quickhull (pack/minbox.py) */
+
+typedef struct {
+    int64_t *v, *nb, *head;      /* per face: 3 vertices (counter-clockwise from outside), 3 neighbors
+                                    (across edge i = v[i] -> v[i+1]), first outside point */
+    double *n, *c;               /* unit outward normal, offset */
+    uint8_t *alive, *mark;
+    int64_t count, cap;
+} QH;
+
+static int qh_grow(QH *h) {
+    if (h->count < h->cap) return 1;
+    int64_t cap = h->cap * 2;
+    void *p;
+#define GROW(f, T, k) p = realloc(h->f, sizeof(T) * (k) * cap); if (!p) return 0; h->f = (T *)p;
+    GROW(v, int64_t, 3) GROW(nb, int64_t, 3) GROW(head, int64_t, 1)
+    GROW(n, double, 3) GROW(c, double, 1) GROW(alive, uint8_t, 1) GROW(mark, uint8_t, 1)
+#undef GROW
+    h->cap = cap;
+    return 1;
+}
+
+static int64_t qh_face(QH *h, const double *P, int64_t a, int64_t b, int64_t c) {
+    if (!qh_grow(h)) return -1;
+    int64_t j = h->count++;
+    const double *pa = P + 3 * a, *pb = P + 3 * b, *pc = P + 3 * c;
+    double u0 = pb[0] - pa[0], u1 = pb[1] - pa[1], u2 = pb[2] - pa[2];
+    double v0 = pc[0] - pa[0], v1 = pc[1] - pa[1], v2 = pc[2] - pa[2];
+    double n0 = u1 * v2 - u2 * v1, n1 = u2 * v0 - u0 * v2, n2 = u0 * v1 - u1 * v0;
+    double ln = sqrt(n0 * n0 + n1 * n1 + n2 * n2);
+    if (ln > 0) { n0 /= ln; n1 /= ln; n2 /= ln; }
+    h->v[3 * j] = a; h->v[3 * j + 1] = b; h->v[3 * j + 2] = c;
+    h->nb[3 * j] = h->nb[3 * j + 1] = h->nb[3 * j + 2] = -1;
+    h->n[3 * j] = n0; h->n[3 * j + 1] = n1; h->n[3 * j + 2] = n2;
+    h->c[j] = n0 * pa[0] + n1 * pa[1] + n2 * pa[2];
+    h->head[j] = -1; h->alive[j] = 1; h->mark[j] = 0;
+    return j;
+}
+
+static double qh_dist(const QH *h, int64_t f, const double *q) {
+    return h->n[3 * f] * q[0] + h->n[3 * f + 1] * q[1] + h->n[3 * f + 2] * q[2] - h->c[f];
+}
+
+/* The convex hull of P (m points), from a first tetrahedron init (4 indices) and a point inside it,
+ * with points within eps of a face counted as on it. Writes the faces (vertex triples, counter-
+ * clockwise from outside) and unit outward normals; returns how many, or -1 (out of memory, outcap
+ * too small, or a broken hull). Quickhull: each face keeps the points outside it; the furthest point
+ * of the first face with any is added, the faces it sees found by walking neighbors, and their
+ * points handed to the new faces. */
+API int64_t bb_quickhull(const double *P, int64_t m, const int64_t *init, const double *ins, double eps,
+                         int64_t *outF, double *outN, int64_t outcap) {
+    QH h = {0};
+    int64_t res = -1;
+    h.cap = 64;
+    h.v = malloc(sizeof(int64_t) * 3 * h.cap); h.nb = malloc(sizeof(int64_t) * 3 * h.cap);
+    h.head = malloc(sizeof(int64_t) * h.cap); h.n = malloc(sizeof(double) * 3 * h.cap);
+    h.c = malloc(sizeof(double) * h.cap); h.alive = malloc(h.cap); h.mark = malloc(h.cap);
+    int64_t *nextp = malloc(sizeof(int64_t) * (m > 0 ? m : 1));
+    int64_t scap = 64, hcap = 64, vcap = 64;
+    int64_t *stack = malloc(sizeof(int64_t) * scap);
+    int64_t *hor = malloc(sizeof(int64_t) * 2 * hcap);     /* horizon: (visible face, edge) */
+    int64_t *vis = malloc(sizeof(int64_t) * vcap);
+    if (!h.v || !h.nb || !h.head || !h.n || !h.c || !h.alive || !h.mark || !nextp || !stack || !hor || !vis) goto done;
+    {
+        int64_t i0 = init[0], i1 = init[1], i2 = init[2], i3 = init[3];
+        /* orient the first face away from the inside point */
+        const double *a = P + 3 * i0, *b = P + 3 * i1, *c = P + 3 * i2;
+        double u[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, w[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+        double nn[3] = {u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]};
+        if (nn[0] * (a[0] - ins[0]) + nn[1] * (a[1] - ins[1]) + nn[2] * (a[2] - ins[2]) < 0) {
+            int64_t t = i1; i1 = i2; i2 = t;
+        }
+        /* faces: (0 1 2) and the three around apex 3, each counter-clockwise from outside */
+        if (qh_face(&h, P, i0, i1, i2) < 0 || qh_face(&h, P, i1, i0, i3) < 0 ||
+            qh_face(&h, P, i2, i1, i3) < 0 || qh_face(&h, P, i0, i2, i3) < 0) goto done;
+        /* neighbors: face 0 edges (0-1, 1-2, 2-0) border faces 1, 2, 3 */
+        /* set by matching edges (only 4 faces) */
+        for (int64_t f = 0; f < 4; f++)
+            for (int e = 0; e < 3; e++) {
+                int64_t ea = h.v[3 * f + e], eb = h.v[3 * f + (e + 1) % 3];
+                for (int64_t g = 0; g < 4; g++)
+                    for (int k = 0; k < 3; k++)
+                        if (h.v[3 * g + k] == eb && h.v[3 * g + (k + 1) % 3] == ea) h.nb[3 * f + e] = g;
+            }
+        for (int64_t f = 0; f < 12; f++) if (h.nb[f] < 0) goto done;
+        /* every other point to the first face it is outside */
+        for (int64_t p = 0; p < m; p++) {
+            if (p == i0 || p == i1 || p == i2 || p == i3) continue;
+            for (int64_t f = 0; f < 4; f++)
+                if (qh_dist(&h, f, P + 3 * p) > eps) { nextp[p] = h.head[f]; h.head[f] = p; break; }
+        }
+    }
+    for (int64_t cur = 0; cur < h.count; cur++) {
+        if (!h.alive[cur] || h.head[cur] < 0) continue;
+        /* the furthest outside point */
+        int64_t p = -1;
+        double best = -1.0;
+        for (int64_t q = h.head[cur]; q >= 0; q = nextp[q]) {
+            double d = qh_dist(&h, cur, P + 3 * q);
+            if (d > best) { best = d; p = q; }
+        }
+        const double *pp = P + 3 * p;
+        /* the faces p sees (connected, from cur) and the horizon edges around them */
+        int64_t nv = 0, nh = 0, ns = 0;
+        h.mark[cur] = 1;
+        vis[nv++] = cur;
+        stack[ns++] = cur;
+        while (ns) {
+            int64_t f = stack[--ns];
+            for (int e = 0; e < 3; e++) {
+                int64_t g = h.nb[3 * f + e];
+                if (h.mark[g]) continue;
+                if (qh_dist(&h, g, pp) > eps) {
+                    h.mark[g] = 1;
+                    if (nv == vcap) { vcap *= 2; int64_t *t = realloc(vis, sizeof(int64_t) * vcap); if (!t) goto done; vis = t; }
+                    vis[nv++] = g;
+                    if (ns == scap) { scap *= 2; int64_t *t = realloc(stack, sizeof(int64_t) * scap); if (!t) goto done; stack = t; }
+                    stack[ns++] = g;
+                } else {
+                    if (nh == hcap) { hcap *= 2; int64_t *t = realloc(hor, sizeof(int64_t) * 2 * hcap); if (!t) goto done; hor = t; }
+                    hor[2 * nh] = f; hor[2 * nh + 1] = e; nh++;
+                }
+            }
+        }
+        /* chain the horizon: each edge a -> b followed by the one that starts at b */
+        for (int64_t k = 0; k + 1 < nh; k++) {
+            int64_t f = hor[2 * k], e = hor[2 * k + 1];
+            int64_t b = h.v[3 * f + (e + 1) % 3], found = -1;
+            for (int64_t t = k + 1; t < nh; t++)
+                if (h.v[3 * hor[2 * t] + hor[2 * t + 1]] == b) { found = t; break; }
+            if (found < 0) goto done;
+            int64_t tf = hor[2 * (k + 1)], te = hor[2 * (k + 1) + 1];
+            hor[2 * (k + 1)] = hor[2 * found]; hor[2 * (k + 1) + 1] = hor[2 * found + 1];
+            hor[2 * found] = tf; hor[2 * found + 1] = te;
+        }
+        if (nh < 3 || h.v[3 * hor[0] + hor[1]] != h.v[3 * hor[2 * (nh - 1)] + (hor[2 * (nh - 1) + 1] + 1) % 3])
+            goto done;
+        /* new faces (a, b, p) on the horizon */
+        int64_t first = h.count;
+        for (int64_t k = 0; k < nh; k++) {
+            int64_t f = hor[2 * k], e = hor[2 * k + 1];
+            int64_t a = h.v[3 * f + e], b = h.v[3 * f + (e + 1) % 3], g = h.nb[3 * f + e];
+            int64_t nf = qh_face(&h, P, a, b, p);
+            if (nf < 0) goto done;
+            h.nb[3 * nf] = g;
+            for (int q = 0; q < 3; q++) if (h.nb[3 * g + q] == f) h.nb[3 * g + q] = nf;
+        }
+        for (int64_t k = 0; k < nh; k++) {
+            int64_t nf = first + k;
+            h.nb[3 * nf + 1] = first + (k + 1) % nh;        /* b -> p: the next new face */
+            h.nb[3 * nf + 2] = first + (k + nh - 1) % nh;   /* p -> a: the previous one */
+        }
+        /* the seen faces' points go to the first new face they are outside */
+        for (int64_t k = 0; k < nv; k++) {
+            int64_t f = vis[k];
+            h.alive[f] = 0;
+            int64_t q = h.head[f];
+            while (q >= 0) {
+                int64_t nq = nextp[q];
+                if (q != p)
+                    for (int64_t t = first; t < h.count; t++)
+                        if (qh_dist(&h, t, P + 3 * q) > eps) { nextp[q] = h.head[t]; h.head[t] = q; break; }
+                q = nq;
+            }
+            h.head[f] = -1;
+        }
+    }
+    res = 0;
+    for (int64_t j = 0; j < h.count; j++) {
+        if (!h.alive[j]) continue;
+        if (res == outcap) { res = -1; goto done; }
+        memcpy(outF + 3 * res, h.v + 3 * j, sizeof(int64_t) * 3);
+        memcpy(outN + 3 * res, h.n + 3 * j, sizeof(double) * 3);
+        res++;
+    }
+done:
+    free(h.v); free(h.nb); free(h.head); free(h.n); free(h.c); free(h.alive); free(h.mark);
+    free(nextp); free(stack); free(hor); free(vis);
+    return res;
+}
+
+/* ------------------------------------------------------------ smallest boxes (pack/minbox.py) */
+
+static double cross2(const double *o, const double *a, const double *b) {
+    return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+}
+/* The smallest rectangle around 2-D points pts (n x 2, sorted in place): its area, and in cs the
+ * direction (c, s) of its first side. Monotone chain hull, then rotating calipers (exact). */
+static double min_rect(double *pts, int64_t n, double *hull, double *cs) {
+    /* shell sort by (x, y): a few hundred points, no comparator calls */
+    static const int64_t gaps[] = {701, 301, 132, 57, 23, 10, 4, 1};
+    for (int g = 0; g < 8; g++) {
+        int64_t gap = gaps[g];
+        for (int64_t i = gap; i < n; i++) {
+            double x = pts[2 * i], y = pts[2 * i + 1];
+            int64_t j = i;
+            while (j >= gap && (pts[2 * (j - gap)] > x || (pts[2 * (j - gap)] == x && pts[2 * (j - gap) + 1] > y))) {
+                pts[2 * j] = pts[2 * (j - gap)]; pts[2 * j + 1] = pts[2 * (j - gap) + 1];
+                j -= gap;
+            }
+            pts[2 * j] = x; pts[2 * j + 1] = y;
+        }
+    }
+    int64_t h = 0;
+    for (int64_t i = 0; i < n; i++) {
+        while (h >= 2 && cross2(hull + 2 * (h - 2), hull + 2 * (h - 1), pts + 2 * i) <= 0) h--;
+        hull[2 * h] = pts[2 * i]; hull[2 * h + 1] = pts[2 * i + 1]; h++;
+    }
+    for (int64_t i = n - 2, t = h + 1; i >= 0; i--) {
+        while (h >= t && cross2(hull + 2 * (h - 2), hull + 2 * (h - 1), pts + 2 * i) <= 0) h--;
+        hull[2 * h] = pts[2 * i]; hull[2 * h + 1] = pts[2 * i + 1]; h++;
+    }
+    h--;                                   /* last = first */
+    if (h < 3) { cs[0] = 1; cs[1] = 0; return 0.0; }
+    double best = INFINITY;
+    int64_t r = 0, u = 0, l = 0;
+    for (int64_t i = 0; i < h; i++) {
+        const double ax = hull[2 * i], ay = hull[2 * i + 1];
+        const int64_t i1 = i + 1 < h ? i + 1 : 0;
+        double ex = hull[2 * i1] - ax, ey = hull[2 * i1 + 1] - ay, len = sqrt(ex * ex + ey * ey);
+        if (len <= 0) continue;
+        ex /= len; ey /= len;
+#define DE(j) (hull[2 * (j)] * ex + hull[2 * (j) + 1] * ey)
+#define DN(j) (-hull[2 * (j)] * ey + hull[2 * (j) + 1] * ex)
+#define NX(j) ((j) + 1 < h ? (j) + 1 : 0)
+        if (i == 0) {
+            for (int64_t j = 1; j < h; j++) {
+                if (DE(j) > DE(r)) r = j;
+                if (DN(j) > DN(u)) u = j;
+                if (DE(j) < DE(l)) l = j;
+            }
+        } else {
+            for (int64_t c = 0; c < h && DE(NX(r)) > DE(r); c++) r = NX(r);
+            for (int64_t c = 0; c < h && DN(NX(u)) > DN(u); c++) u = NX(u);
+            for (int64_t c = 0; c < h && DE(NX(l)) < DE(l); c++) l = NX(l);
+        }
+        double area = (DE(r) - DE(l)) * (DN(u) - DN(i));
+#undef DE
+#undef DN
+#undef NX
+        if (area < best) { best = area; cs[0] = ex; cs[1] = ey; }
+    }
+    return best;
+}
+
+/* For each direction, in the order given: the smallest box with a side across it around a convex
+ * hull (vertices hv, k; edges ev and the two faces of each, ef, ne; unit face normals nrm, f). The
+ * shadow's outline is made of the hull edges between faces turned toward and away from the
+ * direction, so only their vertices are measured. Writes frames (rows u, v, d) and volumes (infinite
+ * for directions skipped by the bound) in the order given, and returns how many it measured. */
+static const double *box_key;
+static int cmp_key(const void *a, const void *b) {
+    double x = box_key[*(const int64_t *)a], y = box_key[*(const int64_t *)b];
+    if (x < y) return -1;
+    if (x > y) return 1;
+    return *(const int64_t *)a < *(const int64_t *)b ? -1 : 1;    /* stable */
+}
+
+API int64_t bb_box_dirs(const double *hv, int64_t k, const int64_t *ev, const int64_t *ef, int64_t ne,
+                        const double *nrm, const double *farea, int64_t f, const double *dirs, int64_t nd,
+                        double tol, double *frames, double *vols) {
+    double bestv = INFINITY;
+    int64_t jj = 0;
+    double *s = (double *)malloc(sizeof(double) * f);
+    int64_t *stamp = (int64_t *)malloc(sizeof(int64_t) * k);
+    double *pts = (double *)malloc(sizeof(double) * 2 * k);
+    double *hull = (double *)malloc(sizeof(double) * 2 * (2 * k + 2));
+    double *bound = (double *)malloc(sizeof(double) * (nd ? nd : 1));
+    int64_t *order = (int64_t *)malloc(sizeof(int64_t) * (nd ? nd : 1));
+    if (!s || !stamp || !pts || !hull || !bound || !order) {
+        free(s); free(stamp); free(pts); free(hull); free(bound); free(order);
+        return -1;
+    }
+    for (int64_t i = 0; i < k; i++) stamp[i] = -1;
+    /* a box across d is at least the hull's width along d times the area of its shadow (half the
+     * sum of |n . d| times face area): directions are measured from the lowest bound up, and the
+     * rest skipped once their bound passes the best box (the same box as measuring them all) */
+    for (int64_t j = 0; j < nd; j++) {
+        const double *d = dirs + 3 * j;
+        double lo = INFINITY, hi = -INFINITY, sh = 0.0;
+        for (int64_t i = 0; i < k; i++) {
+            double w = hv[3 * i] * d[0] + hv[3 * i + 1] * d[1] + hv[3 * i + 2] * d[2];
+            if (w < lo) lo = w;
+            if (w > hi) hi = w;
+        }
+        for (int64_t t = 0; t < f; t++)
+            sh += fabs(nrm[3 * t] * d[0] + nrm[3 * t + 1] * d[1] + nrm[3 * t + 2] * d[2]) * farea[t];
+        bound[j] = (hi - lo) * 0.5 * sh;
+        order[j] = j;
+        vols[j] = INFINITY;
+    }
+    box_key = bound;
+    qsort(order, nd, sizeof(int64_t), cmp_key);
+    for (; jj < nd; jj++) {
+        const int64_t j = order[jj];
+        if (bound[j] > bestv * (1.0 + 1e-9)) break;
+        const double *d = dirs + 3 * j;
+        double a[3] = {1, 0, 0};
+        if (!(fabs(d[0]) < 0.9)) { a[0] = 0; a[1] = 1; }
+        double U[3] = {a[1] * d[2] - a[2] * d[1], a[2] * d[0] - a[0] * d[2], a[0] * d[1] - a[1] * d[0]};
+        double ln = sqrt(U[0] * U[0] + U[1] * U[1] + U[2] * U[2]);
+        U[0] /= ln; U[1] /= ln; U[2] /= ln;
+        double V[3] = {d[1] * U[2] - d[2] * U[1], d[2] * U[0] - d[0] * U[2], d[0] * U[1] - d[1] * U[0]};
+        for (int64_t t = 0; t < f; t++) s[t] = nrm[3 * t] * d[0] + nrm[3 * t + 1] * d[1] + nrm[3 * t + 2] * d[2];
+        int64_t n = 0;
+        for (int64_t e = 0; e < ne; e++) {
+            if ((s[ef[2 * e]] > tol) == (s[ef[2 * e + 1]] > tol)) continue;
+            for (int q = 0; q < 2; q++) {
+                int64_t v = ev[2 * e + q];
+                if (stamp[v] == jj) continue;
+                stamp[v] = jj;
+                const double *p = hv + 3 * v;
+                pts[2 * n] = p[0] * U[0] + p[1] * U[1] + p[2] * U[2];
+                pts[2 * n + 1] = p[0] * V[0] + p[1] * V[1] + p[2] * V[2];
+                n++;
+            }
+        }
+        double lo = INFINITY, hi = -INFINITY;
+        for (int64_t i = 0; i < k; i++) {
+            double w = hv[3 * i] * d[0] + hv[3 * i + 1] * d[1] + hv[3 * i + 2] * d[2];
+            if (w < lo) lo = w;
+            if (w > hi) hi = w;
+        }
+        double cs[2] = {1, 0};
+        double area = n >= 3 ? min_rect(pts, n, hull, cs) : 0.0;
+        double *F = frames + 9 * j;
+        for (int c = 0; c < 3; c++) {
+            F[c] = cs[0] * U[c] + cs[1] * V[c];
+            F[3 + c] = -cs[1] * U[c] + cs[0] * V[c];
+            F[6 + c] = d[c];
+        }
+        vols[j] = area * (hi - lo);
+        if (vols[j] < bestv) bestv = vols[j];
+    }
+    free(s); free(stamp); free(pts); free(hull); free(bound); free(order);
+    return jj;
+}
+
+/* The boxes of the points P (m) in nf frames (rows u, v, w each): writes each frame's extents
+ * (nf x 3). One pass over the points (minbox measures its best few boxes on every point). */
+API void bb_box_extents(const double *P, int64_t m, const double *F, int64_t nf, double *ext) {
+    double lo[48], hi[48];
+    if (nf > 16) nf = 16;
+    for (int64_t r = 0; r < 3 * nf; r++) { lo[r] = INFINITY; hi[r] = -INFINITY; }
+    for (int64_t i = 0; i < m; i++) {
+        const double x = P[3 * i], y = P[3 * i + 1], z = P[3 * i + 2];
+        for (int64_t r = 0; r < 3 * nf; r++) {
+            double w = F[3 * r] * x + F[3 * r + 1] * y + F[3 * r + 2] * z;
+            if (w < lo[r]) lo[r] = w;
+            if (w > hi[r]) hi[r] = w;
+        }
+    }
+    for (int64_t r = 0; r < 3 * nf; r++) ext[r] = hi[r] - lo[r];
 }
