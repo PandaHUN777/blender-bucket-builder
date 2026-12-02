@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from . import metrics, voxel
+from . import metrics, stop, voxel
 from .bucket import Bucket
 from .problem import Placement, Result, orientations
 
@@ -94,6 +94,7 @@ class Greedy:
             return
         for k, g in zip(todo, self._pool.map(lambda A: self._voxelize(i, A), [self.orients(i)[k] for k in todo])):
             self._pregrid[(i, k)] = g
+            stop.check()                          # (the threads' grids still to come are dropped)
 
     def _part_volume(self, i):
         if i not in self._volume:
@@ -368,6 +369,7 @@ class Greedy:
             k = min(s.candidates, len(key))
             pick = np.argpartition(key, k - 1)[:k]
             for j in pick[np.argsort(key[pick])]:
+                stop.check()
                 cand = b[j]
                 lim = cutoff if best is None else (best[0] if cutoff is None else min(cutoff, best[0]))
                 if lim is not None and self._bottom(bucket, p, cand) - margin > lim:
@@ -407,6 +409,7 @@ class Greedy:
         ks = list(range(len(self.orients(i))) if allowed is None else allowed)
         self._prefetch(bucket, i, ks)
         for k in ks:
+            stop.check()
             if not self._may_fit(bucket, i, k):
                 continue                                    # (decided before voxelizing it)
             p = self.pose(i, k)
@@ -438,6 +441,7 @@ class Greedy:
         lows = [self._lowest(bucket, t[1], co) for t, co in zip(todo, coarse)]
         order = sorted(range(len(todo)), key=lambda j: (np.inf if lows[j] is None else lows[j], j))
         for j in order:
+            stop.check()
             (k, p, need), co = todo[j], coarse[j]
             if lows[j] is None:
                 continue
@@ -535,7 +539,12 @@ class Greedy:
             if s.time_limit is not None and time.perf_counter() - t0 > s.time_limit:
                 res.unplaced.append((i, c, 'time limit'))
                 continue
-            best, why = self.place_one(bucket, i)
+            try:
+                best, why = self.place_one(bucket, i)
+            except stop.Stopped:
+                self.cancel = True
+                res.unplaced.append((i, c, 'stopped'))
+                continue
             if best is None:
                 res.unplaced.append((i, c, why))
                 continue

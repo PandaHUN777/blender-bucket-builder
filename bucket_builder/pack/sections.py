@@ -24,7 +24,7 @@ import math
 
 import numpy as np
 
-from . import voxel
+from . import stop, voxel
 
 H = 0.5          # mm: cell of the section grids
 BEAM = 8         # layouts kept at each step
@@ -230,6 +230,7 @@ def layout(fam, room, target, turns, beam=BEAM):
     while states:
         nxt = {}
         for st in states:
+            stop.check()
             for i, r in fits:
                 F = forbidden(st, i, r)
                 free = ~F
@@ -292,6 +293,7 @@ def pack_rows(mesh_verts, base, R, hv_base, n, lo, hi, gap, allowed=None, h=H, b
             # the 3D turns of the eight section turns, with this axis along e
             turns, mats = [], {}
             for ti, t in enumerate(TURNS):
+                stop.check()
                 T = _matrix2(t)
                 bc = [k for k in range(3) if k != a]
                 G = np.zeros((3, 3))

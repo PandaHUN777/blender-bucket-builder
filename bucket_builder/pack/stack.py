@@ -25,6 +25,7 @@ import math
 
 import numpy as np
 
+from . import stop
 from .compact import Compactor
 
 CELL = 1.5                 # mm, of the height maps
@@ -405,6 +406,7 @@ def build(meshes, rotations, vlo, vhi, gap, wall, tighten_s=None, log=None, turn
     ref = grown(ref_top, gap)
     posed = []
     for i, (m, R) in enumerate(zip(meshes, rotations)):
+        stop.check()
         best = None
         for F in (FLIPS if turns == 'free' else FLIPS[:2] if turns == 'z' else FLIPS[:1]):
             p = Pose(m, F @ np.asarray(R, float))

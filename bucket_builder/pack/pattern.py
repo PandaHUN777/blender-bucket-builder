@@ -34,6 +34,7 @@ import math
 
 import numpy as np
 
+from . import stop
 from .bucket import fast_size, irfftn, rfftn
 
 N_DIRECTIONS = 90
@@ -256,6 +257,7 @@ def stack_vector(free, off, reach, v1, v2):
         V = V[_free_at(free, off, V)]
         V = V[_cheap_ok(free, off, v1, v2, V)]
         for v3 in V:
+            stop.check()
             if _full_ok(free, off, reach, v1, v2, v3):
                 return v3
     return np.array([0, 0, top])       # (no nesting: one layer on the next, clear)
@@ -288,6 +290,7 @@ def place(bucket, pg, L, q):
     top_of = lambda b: float((b[2] - bucket.M + pg.s_hi[2]) * bucket.h)
     phases = []
     for i in range(PHASES):
+        stop.check()
         for j in range(PHASES):
             ph = np.rint(i / PHASES * L.v1 + j / PHASES * L.v2).astype(np.int64)
             c = (corners - ph) @ Binv.T
@@ -306,6 +309,7 @@ def place(bucket, pg, L, q):
     empty = not bucket.fine.any()
     best = None
     for est, P in phases:
+        stop.check()
         if best is not None and not est < best[0]:
             break                                           # (what is in the bucket only makes a phase worse)
         if empty:

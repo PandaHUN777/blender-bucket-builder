@@ -19,7 +19,7 @@ import math
 
 import numpy as np
 
-from . import minbox, sections
+from . import minbox, sections, stop
 
 _EPS = 1e-6
 
@@ -159,6 +159,7 @@ def _extreme_points(items, lo, hi, gap, prefer):
     out, boxes = {}, {}
     top = lo[2]
     for key, kind in items:
+        stop.check()
         turns = sorted(kind.turns, key=lambda t: prefer(t[1]))
         done = False
         for pi in sorted(range(len(points)), key=lambda j: (points[j][2], points[j][1], points[j][0])):
@@ -200,6 +201,7 @@ def pack(parts, copies, pack_lo, pack_hi, gap, wall_gap=0.0, face_cost=None, on_
     step = on_step or (lambda k, n: None)
     kinds = {}
     for k, i in enumerate(ids):                # (the smallest box of each kind: the slow part)
+        stop.check()
         step(k, len(ids) + 1)
         kinds[i] = _Kind(i, parts[i], face_cost)
     step(len(ids), len(ids) + 1)

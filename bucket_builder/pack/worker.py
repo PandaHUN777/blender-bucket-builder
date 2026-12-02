@@ -96,9 +96,13 @@ def _stage_thread(folder, state, jb, t0, quit_):
     orientations), its stage is still written about three times a second, so the progress shown
     moves with the work instead of standing still and then jumping."""
     stop = os.path.join(folder, 'stop')
-    while not quit_.wait(0.3):
-        if os.path.exists(stop):
-            jb.cancel = True           # (seen inside a long step too, not only between steps)
+    n = 0
+    while not quit_.wait(0.05):
+        if not jb.cancel and os.path.exists(stop):
+            jb.cancel = True           # (seen inside a long step too: pack.stop ends the step)
+        n += 1
+        if n % 6:
+            continue                   # (the stage about three times a second, the stop file 20)
         try:
             st = dict(state)
             st['stage'] = jb.stage_info()

@@ -38,7 +38,7 @@ import time
 
 import numpy as np
 
-from . import metrics, score as S
+from . import metrics, score as S, stop as _stop
 from .greedy import Greedy
 from .problem import Placement, Result
 
@@ -125,6 +125,7 @@ class Job:
         self.s = settings
         self.locked = list(locked)
         self.preset = settings.preset if preset is None else preset
+        self._cancel = False
         self.workers = parallel_workers(parts) if workers is None else max(1, int(workers))
         if self.workers > 1 and threads is None:
             threads = max(1, min(4, (os.cpu_count() or 1) - self.workers))
@@ -202,6 +203,34 @@ class Job:
         self.max_iterations = max_iterations        # (of ruin and recreate: for tests, which want the same answer)
 
     # ------------------------------------------------------------ driving
+    @property
+    def cancel(self):
+        return self._cancel
+
+    @cancel.setter
+    def cancel(self, value):
+        # (greedy's own loops see it too)
+        self._cancel = bool(value)
+        g = self.__dict__.get('g')
+        if g is not None:
+            g.cancel = self._cancel
+
+    _extra_stop = None          # another reason to stop (a worker process: the parent's event)
+    _extra_t = 0.0
+
+    def _stop_flag(self):
+        """Whether this job has been told to stop (read by pack.stop.check inside long steps)."""
+        if self._cancel:
+            return True
+        if self._extra_stop is not None:
+            now = time.perf_counter()
+            if now - self._extra_t > 0.02:          # (an Event across processes costs a lock: not every call)
+                self._extra_t = now
+                if self._extra_stop():
+                    self.cancel = True
+                    return True
+        return False
+
     def step(self, budget=0.05):
         """Work for about `budget` seconds (at least one placement).  Returns
         True while there is more to do."""
@@ -212,15 +241,22 @@ class Job:
         t0 = time.perf_counter()
         self._t = t0
         try:
-            while True:
-                next(self._gen)
-                now = time.perf_counter()
-                self._elapsed += now - self._t
-                self._t = now
-                if self.cancel or now - t0 >= budget:
-                    break
+            with _stop.watching(self._stop_flag):
+                while True:
+                    next(self._gen)
+                    now = time.perf_counter()
+                    self._elapsed += now - self._t
+                    self._t = now
+                    if self.cancel or now - t0 >= budget:
+                        break
         except StopIteration:
             self.done = True
+            self._elapsed += time.perf_counter() - self._t
+        except _stop.Stopped:
+            # (told to stop inside a long step: the generator is finished, the best layout so far
+            # stands; the copies of a first layout cut short are those placed so far)
+            self.done = True
+            self._gen = None
             self._elapsed += time.perf_counter() - self._t
         if self.cancel:
             self.done = True
@@ -718,6 +754,7 @@ class Job:
             p = g.pose(i, k)
             nb = g._refine(lay.bucket, p, b, g._need(lay.bucket, p))
             lay.add(i, c, k, nb)
+            _stop.check()
             if n % 16 == 15:
                 yield
 
@@ -1710,7 +1747,9 @@ class Job:
         if st is not None and (self.best is None or self.cur is None or len(st['M']) > len(self.best)
                                or (len(st['M']) == len(self.best) and st['height'] < self._best_height())):
             for (i, c), M in sorted(st['M'].items()):
-                k = self._match(i, M[:3, :3])
+                # (stopped: a part whose orientations were never needed is not given them now, which
+                # takes a second for many different free parts; -1 is a valid answer)
+                k = self._match(i, M[:3, :3]) if not self.cancel or i in self.g._orients else None
                 res.placements.append(Placement(i, c, np.array(M), -1 if k is None else k, None))
             for q in self.copies:
                 if q not in st['M']:
@@ -2032,8 +2071,16 @@ class Job:
         if self._event is not None:
             self._event.set()
         if self._pool is not None:
+            procs = list((getattr(self._pool, '_processes', None) or {}).values()) if self.cancel else []
             self._pool.shutdown(wait=False, cancel_futures=True)
             self._pool = None
+            # (stopped: nothing the processes still work on is wanted, and the interpreter's exit
+            # would wait for each to finish its task)
+            for p in procs:
+                try:
+                    p.terminate()
+                except Exception:       # noqa: BLE001  (already gone)
+                    pass
         if self.g._pool is not None:
             self.g._pool.shutdown(wait=False)
 
@@ -2289,9 +2336,18 @@ def _child_run(job, gen):
     job.done = False
     job.cancel = False
     ev = _CHILD['event']
-    while job.step(0.05):
-        if ev.is_set() or (os.name != 'nt' and os.getppid() != _CHILD['ppid']):
-            job.cancel = True
+
+    def told():
+        return ev.is_set() or (os.name != 'nt' and os.getppid() != _CHILD['ppid'])
+    job._extra_stop = told
+    try:
+        while job.step(0.05):
+            if told():
+                job.cancel = True
+        if told():
+            job.cancel = True               # (stopped inside a step: what it made is not wanted)
+    finally:
+        job._extra_stop = None
     job._gen = None
 
 

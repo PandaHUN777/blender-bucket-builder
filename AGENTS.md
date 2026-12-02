@@ -692,6 +692,12 @@ marked `bucket_builder_original`, `compare.keep`. Tests: `tests/test_pack_multi.
 workstation: compile-check with Blender's Python 3.13 instead (`~/apps/blender/current/5.2/python/bin/python3.13 -m compileall -q bucket_builder`); 3.11 syntax not verified.
 Not tried: undo of a Compare run in a window, a real click on Keep, three rows on the laptop.
 
+**2026-12-01 evening (unreleased on main).** The shells mesh check is gone (`monitor.shell_contacts`, the
+Union Shells repair). Packed builds are centered in X and Y (#60: `pack/center.py`, `worker._center`,
+`Settings.center_xy`, `props.pack_center`; `tests/test_pack_center.py`). A stop lands inside long steps
+(`pack/stop.py`: `watching` / `check` / `Stopped`, a BaseException; `Job.step` catches it, the worker
+polls the stop file 20 times a second, a cancelled job terminates its pool's processes in `close`).
+
 **Next (2026-11-11, the owner's notes):** issues #28 - #40: overlay
 drawing order, inside-out and non-manifold checks, hidden parts by
 default, fully-outside parts quiet until export, Jiggle feedback, one

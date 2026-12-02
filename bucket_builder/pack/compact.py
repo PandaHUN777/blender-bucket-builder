@@ -27,6 +27,7 @@ import time
 
 import numpy as np
 
+from . import stop
 from ._core import World, COLLIDE
 
 REACH = 4.0           # mm beyond the gap the engine measures (the step when nothing is near)
@@ -76,7 +77,7 @@ class Compactor:
     def _settle(self):
         for w in (self.w, self.v):
             while w.step(budget=0.05):
-                pass
+                stop.check()
         self.solves += 1
 
     def _extent(self, j):
@@ -130,6 +131,7 @@ class Compactor:
         went = 0.0
         margin = 0.01 * self.gap + 0.005
         for _ in range(MAX_STEPS):
+            stop.check()
             if deadline is not None and time.perf_counter() > deadline:
                 break
             step = min(self.nearest(j) - self.gap - margin, self._room(j, ax, tops))

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from . import stop
 from ._core import World, COLLIDE
 
 
@@ -43,6 +44,7 @@ def _world(items, vlo, vhi, gap, wall_gap, timeout):
             w.add_geom(k, np.asarray(mesh.verts, np.float64), np.asarray(mesh.tris))
         w.add_object(uid, k, np.asarray(M, float))
     while w.step(budget=0.05):
+        stop.check()
         if time.perf_counter() - t0 > timeout:
             raise TimeoutError('the referee did not finish in %g s' % timeout)
     return w
@@ -91,6 +93,7 @@ def check(items, vlo, vhi, gap, wall_gap=0.0, timeout=600.0):
             w.add_geom(k, np.asarray(mesh.verts, np.float64), np.asarray(mesh.tris))
         w.add_object(uid, k, np.asarray(M, float))
     while w.step(budget=0.05):
+        stop.check()
         if time.perf_counter() - t0 > timeout:
             raise TimeoutError('the referee did not finish in %g s' % timeout)
     nc, ncl, npart, nout, nwall = w.counts()
