@@ -213,8 +213,10 @@ ALTERNATIVES = (
     ('CURRENT', "Current Settings", "Current",
      "The Autopacking panel's own settings"),
 )
-QUALITY_MAX_DENSITY = 0.08      # Print Quality First: at most this density (assumed; the panel's default is 12 %)
-FEWEST_MAX_DENSITY = 0.20       # Fewest Buckets: up to this density (assumed: dense, but still a build to print)
+QUALITY_MAX_DENSITY = 0.08      # Print Quality First: at most this density. Not an HP figure: the only one found
+                                # (8 - 10 % where mechanical properties matter) came through a third party
+                                # (Formlabs); the owner will confirm HP's own (2026-12-01). The panel's default is 12 %.
+FEWEST_MAX_DENSITY = 0.20       # Fewest Buckets: up to this density (the owner kept 20 %, 2026-12-01)
 
 
 def describe(key):

@@ -450,7 +450,7 @@ the walls, side by side, packing live. As built:
   final spread), *Current Settings*. Gaps and the printer stay the user's. All run with overflow on, so the
   buckets a goal needs is part of its answer. Why the density limit and not the flat-face weights alone:
   the flat-face rules are soft and never cost a part, so on their own they never split a job; a lower limit
-  does, honestly (more room per part). The 8 % and 20 % are assumptions for the owner to set.
+  does, honestly (more room per part). The 8 % and 20 % were assumptions; the owner kept 20 % on 2026-12-01 and will confirm HP's figure for the 8 % (see the table below).
 * **How they run:** each alternative is a worker process of its own (`pack/worker.py`, `overflow=12`,
   `summary=True`), started together; the packer's own processes are split between them
   (`workers = (cores - 2) // alternatives`, at least one each), so a thin laptop runs two or three single-
@@ -604,6 +604,6 @@ sees the stop file, and a kill takes the process group (POSIX) or tree (`taskkil
 | The packer's weights, gaps and density limit | First guesses; to be corrected in case studies on real buckets |
 | Several buckets in one file: collections side by side | Built 2026-11-30 (the owner chose the recommendation) |
 | Overflow into new buckets: each round gets the full time set; only Pack From Scratch overflows | Assumed 2026-12-01 (Claude) |
-| Compare Layouts presets: Print Quality First at 8 %, Fewest Buckets at 20 % | Assumed 2026-12-01 (Claude), for the owner to set (#59) |
+| Compare Layouts presets: Print Quality First at 8 %, Fewest Buckets at 20 % | 20 % kept by the owner (2026-12-01). 8 % stays until he confirms HP's own figure: the only one found, 8 - 10 %, came through Formlabs, so no text calls it HP's number (#59) |
 | Bucket Monitoring mixed state shown as "(2 of 3)", lit when any check is on | Claude's choice 2026-12-01 |
 | What was asked and what was assumed, item by item | `docs/TALLY.md` |
