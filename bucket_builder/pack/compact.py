@@ -61,6 +61,7 @@ class Compactor:
     @staticmethod
     def _world(items, locked, size, clear):
         w = World()
+        w.paint = False         # (no painted collision regions here: they are for the viewport, and slow)
         w.set_scale(size, 0.5)
         w.set_thresholds(0.0, clear)
         keys = {}

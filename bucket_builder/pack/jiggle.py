@@ -84,6 +84,7 @@ class Jiggler:
         self.n = len(items)
         size = float(np.max(self.vhi - self.vlo))
         self.w = World()
+        self.w.paint = False         # (no painted collision regions here: they are for the viewport, and slow)
         self.w.set_scale(size, 0.5)
         self.floor = max(0.0, self.gap - 1e-6 * size) if self.gap > 0 else 0.0
         # (the world reports every pair under its threshold: with an aim, every pair short of it)
