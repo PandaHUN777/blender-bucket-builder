@@ -6,10 +6,6 @@ Each problem the mesh check names maps to Blender's own tools, run on the part's
 this order:
 
     scale    a part turned inside out by a negative scale: Apply Scale
-    union    shells that touch: Intersect (Boolean) > Union with Self Intersection (then clean:
-             shells that touch along an edge stay non-manifold there after the union).
-             Overlapping shells are not warned about: they print as one solid, and the union
-             is unreliable on real parts
     clean    open or non-manifold edges: Delete Loose, delete interior faces, Merge by Distance,
              Fill Holes until nothing changes (the steps of the 3D Print Toolbox's Make Manifold)
     outside  inside out or flipped faces: Recalculate Outside
@@ -25,12 +21,9 @@ STEPS = {
     'scale': ("Apply Scale", "apply the negative scale that turns the part inside out"),
     'clean': ("Make Manifold", "delete loose geometry and interior faces, merge by distance, "
                                "fill holes"),
-    'union': ("Union Shells", "join the shells that touch into one solid "
-                              "(Intersect Boolean, Union)"),
     'outside': ("Recalculate Outside", "point every face outward"),
 }
-ORDER = ('scale', 'union', 'clean', 'outside')
-UNION_SOLVER = 'EXACT'
+ORDER = ('scale', 'clean', 'outside')
 
 
 def steps_for(h, det):
@@ -45,10 +38,6 @@ def steps_for(h, det):
         want.update(('clean', 'outside'))
     if h['flipped']:
         want.add('outside')
-    if h.get('touching'):
-        # (shells that touch along an edge or at a corner stay non-manifold there after the
-        # union: Make Manifold after it takes the contact apart)
-        want.update(('union', 'clean', 'outside'))
     return [s for s in ORDER if s in want]
 
 
@@ -78,9 +67,6 @@ def repair(context, obj, steps, merge_mm=0.0001, mm_per_unit=1.0):
         try:
             bpy.ops.mesh.select_mode(type='FACE')
             bpy.ops.mesh.reveal()
-            if 'union' in edit:
-                bpy.ops.mesh.select_all(action='SELECT')
-                bpy.ops.mesh.intersect_boolean(operation='UNION', use_self=True, solver=UNION_SOLVER)
             if 'clean' in edit:
                 # the order of the 3D Print Toolbox's Make Manifold
                 bpy.ops.mesh.select_mode(type='VERT')

@@ -255,7 +255,8 @@ behind them, for whoever changes the code.
   Tests: `tests/test_paint.py`.
 * **Mesh warnings** (`monitor.mesh_health`, `metrics.topology`) count edges as
   Blender does (boundary, more than two faces, two faces that disagree; the 3D
-  Print Toolbox's numbers); overlapping shells are not named. Each mesh row has
+  Print Toolbox's numbers); shells touching or overlapping within a part are not
+  named (slicing fuses them, 2026-12-01). Each mesh row has
   a Repair button (`bucketbuilder.repair_mesh`, `repair.py`), tested to clear
   its warning in `blender_test.py`.
 * **Status badge "busy"** only waits for work that can change the verdict
@@ -604,7 +605,7 @@ leaves is named and selected (`packing.report_left`, #32 partly: the reasons are
 warnings above the button counting staged parts (#31), printer names and undo (#15). 1.6.8: the
 outline behind parts and over the grid (#28); mesh health per geometry key (`monitor.mesh_health`,
 `Monitor.mesh_issues`, kind 'MESH', a warning; #29). 1.6.9: shells touching or overlapping
-within a part (`monitor.shell_contacts`, from the 3MF fork's docs/NON_MANIFOLD.md). 1.6.10: dense
+within a part (`monitor.shell_contacts`, from the 3MF fork's docs/NON_MANIFOLD.md; removed 2026-12-01). 1.6.10: dense
 bands (`plot.dense_bands`, `ops.dense_bands_of`, `overlay._draw_dense`, #53); the Crosscut section
 is asked for (set_section through `bpy.app.driver_namespace`), not built. #50 - #52 closed (built in
 1.6.4). Next: the open issues, by the owner's priorities.

@@ -532,6 +532,16 @@ followed by Make Manifold: an edge contact stays non-manifold after a union), Ma
 Toolbox's steps: delete loose geometry and interior faces, merge by distance, fill holes until
 nothing changes), Recalculate Outside. Each is tested to clear its warning (`tests/blender_test.py`).
 Shells touching stay a warning: an STL export welds them into non-manifold edges.
+(Replaced 2026-12-01, below.)
+
+**Shells within a part are not a warning at all (2026-12-01)**
+The owner: slicing fuses overlapping shells automatically, so they are not a problem. In 1.8.0 the
+only shells warning left was "shells touching", and a part whose shells overlap and share any vertex
+position was named that way, so the whole shells check went (`monitor.shell_contacts`, `shell_labels`,
+the Union Shells repair), touching and overlapping alike. Reading the request as covering touching
+shells too is the agent's reading (the slicer fuses those the same way); an STL export can still turn
+an edge contact into non-manifold edges, which other programs may report. It also saves a collision
+test per multi-shell mesh in the background.
 
 **Flat face by a wall means near and facing the wall (2026-11-30)**
 The owner's test file: a face parallel to a wall but far from it was named, a smaller face right at
