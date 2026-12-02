@@ -13,11 +13,12 @@ groups of at least `min_area` kept, each with its normal, plane offset,
 area and the rectangle it covers in its own plane.  Placed, a face moves
 with the part's translation.
 
-* Facing pair: two faces of different parts with opposite normals, the
-  second in front of the first by less than `near`, their rectangles
-  overlapping: the overlap counts, more the closer they are.
-* Wall face: a face whose normal is within 10 degrees of the x or y axis:
-  its area counts.
+* Facing pair: two faces of different parts within 5 degrees of facing each
+  other, the second's center in front of the first by less than the sliding
+  limit (pq_rules.near_limit: 10 mm within 1 degree, 5 mm at 5), their
+  rectangles overlapping: the overlap counts, more the closer they are.
+* Wall face: a face facing a side wall within 5 degrees, its center closer to
+  that wall than the same sliding limit: its area counts.
 * Top face: a face whose normal is within 1 degree of straight up
   (parallel to the top of the bucket: the "capillary" or "meniscus"
   defect, a cupped face).  Faces facing down do not matter.
@@ -36,8 +37,8 @@ WALL_COS = pq_rules.WALL_COS
 FACING_COS = pq_rules.FACING_COS
 TOP_COS = pq_rules.CAPILLARY_COS       # (the owner: a face 1 degree off flat shows no meniscus)
 STAIR_COS = pq_rules.STAIR_COS         # ... and up to 10 degrees off it shows the layer steps
-WALL_NEAR = pq_rules.WALL_NEAR_MM      # a face by a wall counts when it faces the wall this close
-WALL_MIN_AREA = pq_rules.WALL_MIN_AREA_MM2
+WALL_NEAR = pq_rules.NEAR_TIGHT_MM     # the farthest a face by a wall can be and count (pq_rules.near_limit)
+WALL_MIN_AREA = MIN_AREA               # (one size of large face for every rule since 2026-12-02)
 
 
 class Faces:
@@ -138,10 +139,12 @@ def turned(f, R):
     return g
 
 
-def assess(placed, near=NEAR, pairs_out=None, faces_out=None):
+def assess(placed, near=None, pairs_out=None, faces_out=None, vlo=None, vhi=None):
     """placed: [(part id (an integer), Faces, translation (3,))].  Returns
     (facing pairs, facing area, wall faces, wall area); facing area is the
-    overlap weighted by closeness (1 at contact, 0 at `near`).  With a list
+    overlap weighted by closeness (1 at contact, 0 at the pair's limit: pq_rules.near_limit of how
+    far off facing they are, or `near` for every pair). Wall faces: with the volume (vlo, vhi), those
+    by a wall as wall_faces counts them; without it, every face nearly parallel to a side wall.  With a list
     as `pairs_out`, each facing pair is appended to it as (part id of the
     first face, part id of the second, the first face's normal, how far
     apart, overlap); with a list as `faces_out`, (part id, face index, part id, face index)."""
@@ -162,17 +165,32 @@ def assess(placed, near=NEAR, pairs_out=None, faces_out=None):
     u = np.array([r[4] for r in rows])
     v = np.array([r[5] for r in rows])
     box = np.array([r[6] for r in rows])
-    wall = (np.abs(n[:, 0]) > WALL_COS) | (np.abs(n[:, 1]) > WALL_COS)
-    n_wall, a_wall = int(wall.sum()), float(area[wall].sum())
+    if vlo is not None and vhi is not None:
+        n_wall, a_wall = 0, 0.0
+        for _pid, f, t in placed:
+            for j, _w, _d in wall_faces(f, t, vlo, vhi):
+                n_wall += 1
+                a_wall += float(f.area[j])
+    else:
+        wall = (np.abs(n[:, 0]) > WALL_COS) | (np.abs(n[:, 1]) > WALL_COS)
+        n_wall, a_wall = int(wall.sum()), float(area[wall].sum())
+    lim_max = NEAR if near is None else near
+    # each face's center (its rectangle's middle in its plane): for faces a little off parallel the
+    # distance between the planes depends on where it is measured
+    cen = n * d[:, None] + (0.5 * (box[:, 0] + box[:, 1]))[:, None] * u + (0.5 * (box[:, 2] + box[:, 3]))[:, None] * v
     pairs, a_pair = 0, 0.0
     # candidates: faces of different parts with opposite normals; the
     # rest is a few vector operations per face
     for a in range(len(rows)):
         cos = n @ n[a]
-        s = -d - d[a]                                   # (how far face b's plane is in front of a's)
-        c = np.nonzero((cos < FACING_COS) & (pid != pid[a]) & (s > -1e-6) & (s < near))[0]
+        s = cen @ n[a] - d[a]                           # (how far face b's center is in front of a's plane)
+        c = np.nonzero((cos < FACING_COS) & (pid != pid[a]) & (s > -1e-6) & (s < lim_max))[0]
         c = c[c > a] if len(c) else c                   # (each pair once: faces of b see a the same way)
-        for b in c:
+        if len(c):
+            lim = pq_rules.near_limit_cos(cos[c]) if near is None else np.full(len(c), float(near))
+            keep = s[c] < lim
+            c, lim = c[keep], lim[keep]
+        for b, lim_b in zip(c, lim if len(c) else ()):
             # b's rectangle in a's plane: its four corners projected
             U = np.array([box[b, 0], box[b, 1]])
             Vv = np.array([box[b, 2], box[b, 3]])
@@ -182,7 +200,7 @@ def assess(placed, near=NEAR, pairs_out=None, faces_out=None):
             ov = min(box[a, 3], cv.max()) - max(box[a, 2], cv.min())
             if ou > 0 and ov > 0:
                 pairs += 1
-                a_pair += ou * ov * (1.0 - max(0.0, s[b]) / near)
+                a_pair += ou * ov * (1.0 - max(0.0, s[b]) / lim_b)
                 if pairs_out is not None:
                     pairs_out.append((int(pid[a]), int(pid[b]), n[a].copy(), float(s[b]), float(ou * ov)))
                 if faces_out is not None:
@@ -192,9 +210,10 @@ def assess(placed, near=NEAR, pairs_out=None, faces_out=None):
 
 def wall_faces(f, t, vlo, vhi, near=WALL_NEAR, min_area=WALL_MIN_AREA):
     """The faces of f (placed with translation t) that stand by a side wall of the
-    volume (vlo, vhi) (PQ-06 in the Problems list, the owner's rule of 2026-11-30): within
-    WALL_DEG of parallel to the wall, facing it, at least `min_area`, and their center closer to
-    it than `near`. A face parallel to a wall far from it is no problem.
+    volume (vlo, vhi) (PQ-06, in the Problems list and the packer's soft goal): facing the wall, at
+    least `min_area`, and their center closer to it than pq_rules.near_limit allows for how far off
+    parallel they are (Calvin, 2026-12-02: 10 mm within 1 degree, 5 mm at 5, none beyond), at most
+    `near`. A face parallel to a wall far from it is no problem.
     Returns [(face index, wall 0 - 3 for x low, y low, x high, y high, distance)]."""
     out = []
     if f is None or not len(f):
@@ -217,7 +236,8 @@ def wall_faces(f, t, vlo, vhi, near=WALL_NEAR, min_area=WALL_MIN_AREA):
                 wall, d = ax + 2, vhi[ax] - c[ax]
             else:
                 continue
-            if -near < d < near:
+            lim = min(near, pq_rules.near_limit_cos(n[ax]))
+            if -lim < d < lim:
                 out.append((j, wall, float(d)))
     return out
 

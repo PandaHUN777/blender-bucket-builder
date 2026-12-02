@@ -20,7 +20,7 @@ most of them.
 | One clearance for checker and packer | the packer uses the checker's clearances when they are on (its own Gap, 3 mm, only otherwise) | A pack the packer calls clean must be clean to the checker | Calvin, 2026-11-19 |
 | A gap within 0.05 mm of the minimum meets it | 1.45 mm counts as 1.5 mm | "My own solution was 1.5 mm" | Calvin, 2026-11-18 |
 | Gap to the side walls (PQ-02) | Wall Gap, 5 mm | Powder near the walls cools differently | Practitioner; published (10 - 20 mm; one study disagrees) |
-| Density limit (PQ-03) | Max Density, 12 % | Too dense overheats: warping, growth, fused powder. The packer builds higher rather than exceed it | Practitioner; published (8 - 12 %) |
+| Density limit (PQ-03) | Max Density, 10 % | Too dense overheats: warping, growth, fused powder. The packer builds higher rather than exceed it | Calvin, 2026-12-02 (10 %); published (8 - 12 %). Scenes where the value was never changed read the new default; a value the user set stays |
 | Density is measured over the height the parts fill | lowest to highest point | Lifting a whole build changes nothing | Calvin (correction from production) |
 
 ## Soft goals (traded against each other)
@@ -30,8 +30,9 @@ setting. The default 50 % is assumed.
 
 | Goal | Number | Why | Source |
 | --- | --- | --- | --- |
-| PQ-05 Flat faces close: large flat faces of two parts facing each other | closer than 10 mm, within 5 degrees of facing; faces from 2500 mm² (50 x 50 mm) | "Elephant skin" | Practitioner (10 mm), assumed (5 degrees, area) |
-| PQ-06 Flat face by a wall: a large face nearly parallel to a side wall | within 10 degrees of parallel; the Problems list counts it when it faces the wall closer than 10 mm, from 1000 mm² | Poor surfaces on faces along the walls | Practitioner (10 degrees); Calvin, 2026-11-30, near and facing (10 mm and 1000 mm² assumed) |
+| Large flat face (PQ-05 to PQ-09) | from 2500 mm² (50 x 50 mm), the same in every rule | One size, so a face is large or not everywhere | Calvin, 2026-12-02 (the wall rule's 1000 mm² is gone) |
+| PQ-05 Flat faces close: large flat faces of two parts facing each other | closer than 10 mm within 1 degree of parallel, 5 mm at 5 degrees, linear between; beyond 5 degrees they don't count. Distance from one face's center to the other's plane | "Elephant skin" | Calvin, 2026-12-02 (`PARALLEL_TIGHT_DEG`, `PARALLEL_LOOSE_DEG`, `NEAR_TIGHT_MM`, `NEAR_LOOSE_MM`) |
+| PQ-06 Flat face by a wall: a large face facing a side wall | the same sliding rule as PQ-05, the face's center to the wall. The packer's soft goal uses it too (it used to count such faces anywhere) | Poor surfaces on faces along the walls | Calvin, 2026-12-02 (5 degrees; he also gave "10 degrees off can be 5 mm from a wall", being confirmed) |
 | PQ-07 Flat face up: the capillary (meniscus) defect | within 1 degree of flat | Known defect on up-facing flat faces | Practitioner. Counts in the packer only above 50 % quality |
 | PQ-09 Shallow face: tilted more than 1 but less than 10 degrees | 1 - 10 degrees | Stair-stepping, worse than the capillary defect; 10 degrees and more is fine | Calvin, 2026-11-19 |
 | PQ-04 Even layers | soft per-layer cap of 50 %; parts lifted where that evens the layers | A crowded layer under an empty stretch is a bad build at any overall density | Practitioner; published. Keep Parts Low turns the lifting off (for builds filled by hand) |
@@ -58,17 +59,31 @@ central place"); a test keeps PRINT_QUALITY.md's copy in step.
 | Box stage first | each part turned to its smallest box; boxes packed simply; the full voxel search only when that fails | The obvious first move, and fast | Calvin asked, 2026-11-30 |
 | Rows of round parts | copies of one part laid side by side, each row in the dips of the one below | How an expert packs round sections; boxes alone left one out | Calvin's hand layout, 2026-11-30 |
 | Overflow into new buckets | on by default; up to 12 buckets; only Pack From Scratch; each bucket gets the full time | Parts that don't fit go into a second bucket instead of waiting | Calvin, 2026-12-01 (on by default). Only Pack From Scratch, full time and 12: Claude, assumed |
-| Sparse builds centered in XY | a build that doesn't fill the bucket sits in the middle, not pushed into a corner | **Being implemented** | Calvin, 2026-12-01 |
+| Sparse builds centered in XY | each bucket's layout moved as a whole to the middle in X and Y at the end; Center in Bucket, on by default; buckets with locked parts and Fix Issues are left alone | Builds are centered rather than pushed into a corner | Calvin, 2026-12-01 (#60). Setting, default and exceptions: Claude, assumed |
 
 ## Compare Layouts presets
 
 | Preset | Settings | Why | Source |
 | --- | --- | --- | --- |
-| Print Quality First | quality 100 %, density at most 8 % | A lower density limit honestly splits a job; flat-face rules alone never cost a part | Idea: Calvin's colleague, 2026-12-01. 8 %: assumed (low end of published 8 - 12 %) |
-| Fewest Buckets | quality 0 %, density up to 20 %, no final spread | As many parts per bucket as fit | 20 %: assumed |
+| Print Quality First | quality 100 %, density at most 10 % | A lower density limit honestly splits a job; flat-face rules alone never cost a part | Idea: Calvin's colleague, 2026-12-01. 10 %: Calvin, 2026-12-02 |
+| Fewest Buckets | quality 0 %, density up to 20 %, no final spread | As many parts per bucket as fit | 20 %: Calvin, 2026-12-01 |
 | Current Settings | the panel's settings | A reference | Built |
 
 How the choice between these is presented is a separate, open question: [PACKER_UX.md](PACKER_UX.md).
+
+## Severity (to be ranked)
+
+The print-quality rules are conservative: they need to be followed strictly only when print quality is
+king (Calvin, 2026-12-02). A ranking by severity, so the packer knows which to relax first, is planned
+([#61](https://github.com/calvin-young/blender-bucket-builder/issues/61)); until then the Part Quality
+slider scales them together. Not yet ranked:
+
+* PQ-03 Density limit
+* PQ-04 Even layers
+* PQ-05 Flat faces close
+* PQ-06 Flat face by a wall
+* PQ-07 Flat face up
+* PQ-09 Shallow face
 
 ## Known as rules, not built yet
 

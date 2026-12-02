@@ -11,6 +11,17 @@ before 1.6.4 are in `AGENTS.md` ("Working notes: state") and the GitHub releases
   end of a pack, each bucket's parts move together to the middle of the floor, so a sparse build no longer
   sits in a corner. Gaps, heights and the arrangement don't change; a bucket with locked parts stays put,
   and Fix Issues doesn't center.
+* **Esc / Stop Packing stops at once** (within about 0.1 s on the test buckets, at most 0.7 s; it could
+  take tens of seconds, after which the worker was killed at 5 s). Compare Layouts stops the same way.
+* **Packing is faster on buckets with stacks or compaction**: the packer no longer paints collision
+  regions (a 1.7.0 viewport feature) in its own collision checks.
+* **Flat-face rules, new numbers** (Calvin, 2026-12-02): one size of large flat face everywhere,
+  2500 mm² (the wall rule's 1000 mm² is gone). Flat Faces Close and Flat Face by a Wall share one rule:
+  within 1° of parallel they count closer than 10 mm, at 5° only closer than 5 mm (linear between),
+  beyond 5° not at all. The packer's wall goal now weighs distance the same way instead of counting
+  faces parallel to a wall anywhere.
+* **Default density limit 10 %** (was 12 %); Compare Layouts' Print Quality First at 10 %, Fewest Buckets
+  at 20 %. A scene whose Max Density was never changed reads the new default; a value set by hand stays.
 
 ## 1.8.0 (2026-12-01)
 

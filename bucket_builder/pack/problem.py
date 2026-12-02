@@ -57,7 +57,7 @@ class Settings:
     coarse: int = 4                   # cells per coarse cell
     phases: int = 1                   # 1: coarse search at one phase; 2: also half a block over
     z_step: float = 30.0              # degrees, for mode 'z'
-    max_density: float = 0.12         # 3D density limit (None: no limit)
+    max_density: float = 0.10         # 3D density limit (None: no limit; 10 %: Calvin, 2026-12-02)
     layer_cap: float = 0.5            # soft per-layer density limit
     overshoot_weight: float = 1.0     # greedy: mm of bottom one mm of build height raised is worth
     layer_weight: float = 100.0       # mm of height one unit of squared excess is worth

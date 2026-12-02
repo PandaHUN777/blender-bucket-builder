@@ -31,6 +31,7 @@ def main():
     table = doc[a + len('<!-- pq-table -->'):b].strip() if a >= 0 and b > a else ''
     check(table == pq_rules.markdown_table(), 'the doc carries the table the code makes')
     check(quality.MIN_AREA == pq_rules.MIN_AREA_MM2 and quality.NEAR == pq_rules.FACE_NEAR_MM
+          and quality.WALL_MIN_AREA == quality.MIN_AREA
           and quality.TOP_COS == pq_rules.CAPILLARY_COS and quality.WALL_COS == pq_rules.WALL_COS,
           'the packer and the report read the same numbers')
     # the owner's tilt rule (2026-11-19): flat up is capillary, under 10 degrees stair-steps, 10 and more is fine
@@ -52,29 +53,38 @@ def cube(size):
     return v, t
 
 
-def wall_near_tests():
-    """The owner's rule of 2026-11-30, on synthetic cubes: a smaller face right at a side wall is a
-    flat face by a wall (under the other rules' 50 x 50 mm area), a large face parallel to a wall but
-    far from it is not."""
-    vlo, vhi = np.zeros(3), np.array([380.0, 284.0, 380.0])
-    min_area = min(quality.MIN_AREA, quality.WALL_MIN_AREA)
-    v, t = cube(36.0)
-    f = quality.flat_faces(v, t, np.eye(3), min_area)
-    got = quality.wall_faces(f, (150.0, 21.0, 60.0), vlo, vhi)      # its -y face at y = 3
-    check(len(got) == 1 and got[0][1] == 1 and abs(got[0][2] - 3.0) < 1e-6,
-          'a 36 mm cube 3 mm from the y wall: its face toward that wall', got)
-    check(quality.classify(f) == [''] * len(f), '... and it is under the other rules\' area')
-    v, t = cube(70.0)
-    f = quality.flat_faces(v, t, np.eye(3), min_area)
-    got = quality.wall_faces(f, (100.0, 60.0, 150.0), vlo, vhi)     # its -y face at y = 25
-    check(got == [], 'a 70 mm cube 25 mm from the wall: no face by a wall', got)
-    check('wall' in quality.classify(f), '... though its faces are parallel to the walls (the packer\'s goal)')
-    got = quality.wall_faces(f, (100.0, 249.0, 150.0), vlo, vhi)    # +y face 0 mm from y = 284
-    check(len(got) == 1 and got[0][1] == 3, 'the far wall counts too', got)
-    R = np.array([[np.cos(0.5), -np.sin(0.5), 0], [np.sin(0.5), np.cos(0.5), 0], [0, 0, 1]])
-    f = quality.flat_faces(*cube(36.0), R, min_area)
-    check(quality.wall_faces(f, (150.0, 30.0, 60.0), vlo, vhi) == [], 'turned 29 degrees: none')
+def rz(deg):
+    a = math.radians(deg)
+    return np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1.0]])
 
+
+def wall_near_tests():
+    """Calvin's rule of 2026-12-02 on synthetic cubes: one size of large face (2500 mm2) and one sliding
+    distance for faces by a wall and faces facing each other: 10 mm within 1 degree of parallel, 5 mm at
+    5 degrees, linear between, never beyond."""
+    vlo, vhi = np.zeros(3), np.array([380.0, 284.0, 380.0])
+    check([pq_rules.near_limit(a) for a in (0.0, 1.0, 3.0, 5.0, 6.0)] == [10.0, 10.0, 7.5, 5.0, 0.0],
+          'the sliding limit: 10 mm to 1 degree, 7.5 at 3, 5 at 5, none beyond')
+    f = quality.flat_faces(*cube(36.0), np.eye(3), quality.MIN_AREA)
+    check(len(f) == 0, 'a 36 mm cube\'s faces (1296 mm2) are under the one large-face size')
+    f = quality.flat_faces(*cube(60.0), np.eye(3), quality.MIN_AREA)
+    for gap, want in ((3.0, 1), (9.0, 1), (11.0, 0)):
+        got = quality.wall_faces(f, (150.0, 30.0 + gap, 60.0), vlo, vhi)
+        check(len(got) == want and (not got or got[0][1] == 1),
+              'a 60 mm cube %g mm from the y wall, parallel: %s' % (gap, 'counts' if want else 'does not'), got)
+    got = quality.wall_faces(f, (150.0, 249.0, 150.0), vlo, vhi)     # +y face 5 mm from y = 284
+    check(len(got) == 1 and got[0][1] == 3, 'the far wall counts too', got)
+    for deg, gap, want in ((3.0, 6.0, 1), (3.0, 8.0, 0), (6.0, 1.0, 0)):
+        g = quality.flat_faces(*cube(60.0), rz(deg), quality.MIN_AREA)
+        y = 30.0 * math.cos(math.radians(deg)) + gap                 # the -y face's center `gap` from the wall
+        got = [r for r in quality.wall_faces(g, (150.0, y, 60.0), vlo, vhi) if r[1] == 1]
+        check(len(got) == want, 'turned %g degrees, %g mm from the wall: %s' % (deg, gap, 'counts' if want else 'does not'), got)
+    # faces facing each other (PQ-05): two 60 mm cubes side by side along x
+    for deg, gap, want in ((0.0, 9.0, 1), (0.0, 11.0, 0), (3.0, 7.0, 1), (3.0, 8.5, 0), (6.0, 1.0, 0)):
+        g = quality.flat_faces(*cube(60.0), rz(deg), quality.MIN_AREA)
+        placed = [(0, f, np.array([100.0, 100.0, 100.0])), (1, g, np.array([160.0 + gap, 100.0, 100.0]))]
+        got = quality.assess(placed)[0]
+        check(got == want, 'facing cubes %g degrees apart, %g mm: %s' % (deg, gap, 'a pair' if want else 'no pair'), got)
 
 main()
 print()

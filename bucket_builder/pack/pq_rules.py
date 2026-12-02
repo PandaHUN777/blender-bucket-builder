@@ -10,43 +10,61 @@ viewport's highlighting all read these. `docs/PRINT_QUALITY.md` carries the tabl
 
 import math
 
+import numpy as np
+
 # (rule id, name in the Problems list, threshold name, value, unit, what it means, source)
 RULES = (
-    ('PQ-05', "Flat Faces Close", 'FACE_NEAR_MM', 10.0, "mm",
-     "large flat faces of two parts, facing each other, closer than this", "practitioner, assumed"),
-    ('PQ-05', "Flat Faces Close", 'FACING_DEG', 5.0, "degrees",
-     "faces count as facing each other within this of opposite", "assumed"),
-    ('PQ-06', "Flat Face by a Wall", 'WALL_DEG', 10.0, "degrees",
-     "a large flat face within this of parallel to a side wall", "practitioner, assumed"),
-    ('PQ-06', "Flat Face by a Wall", 'WALL_NEAR_MM', 10.0, "mm",
-     "... and facing that wall closer than this (the Problems list; the packer's soft goal "
-     "counts such faces anywhere)", "the owner, 2026-11-30 (number assumed)"),
-    ('PQ-06', "Flat Face by a Wall", 'WALL_MIN_AREA_MM2', 1000.0, "mm^2",
-     "a flat face by a wall counts from this area (about 32 x 32 mm)",
-     "the owner, 2026-11-30 (number assumed)"),
+    ('PQ-05/06', "Flat Faces Close, Flat Face by a Wall", 'PARALLEL_TIGHT_DEG', 1.0, "degrees",
+     "two large flat faces facing each other, or a face and the side wall it faces, within this of "
+     "parallel count when closer than NEAR_TIGHT_MM", "Calvin, 2026-12-02"),
+    ('PQ-05/06', "Flat Faces Close, Flat Face by a Wall", 'NEAR_TIGHT_MM', 10.0, "mm",
+     "... the distance for faces within PARALLEL_TIGHT_DEG of parallel", "Calvin, 2026-12-02"),
+    ('PQ-05/06', "Flat Faces Close, Flat Face by a Wall", 'PARALLEL_LOOSE_DEG', 5.0, "degrees",
+     "at this far off parallel they count only closer than NEAR_LOOSE_MM (linear in between); "
+     "beyond it they don't count", "Calvin, 2026-12-02"),
+    ('PQ-05/06', "Flat Faces Close, Flat Face by a Wall", 'NEAR_LOOSE_MM', 5.0, "mm",
+     "... the distance for faces PARALLEL_LOOSE_DEG off parallel", "Calvin, 2026-12-02"),
     ('PQ-07', "Flat Face Up", 'CAPILLARY_DEG', 1.0, "degrees",
      "a large flat face facing up within this of flat: the capillary (meniscus) defect", "practitioner"),
     ('PQ-09', "Shallow Face", 'STAIR_DEG', 10.0, "degrees",
      "a large flat face tilted more than the capillary limit but less than this: stair-stepping, "
      "worse than the capillary defect; 10 degrees and more is fine", "the owner, 2026-11-19"),
-    ('PQ-05', "(all face rules)", 'MIN_AREA_MM2', 2500.0, "mm^2",
-     "a flat face counts from this area (50 x 50 mm)", "assumed"),
+    ('PQ-05 - 09', "(all face rules)", 'MIN_AREA_MM2', 2500.0, "mm^2",
+     "a flat face counts from this area (50 x 50 mm), in every rule", "Calvin, 2026-12-02"),
 )
 
 _VALUES = {r[2]: r[3] for r in RULES}
-FACE_NEAR_MM = _VALUES['FACE_NEAR_MM']
-FACING_DEG = _VALUES['FACING_DEG']
-WALL_DEG = _VALUES['WALL_DEG']
+PARALLEL_TIGHT_DEG = _VALUES['PARALLEL_TIGHT_DEG']
+NEAR_TIGHT_MM = _VALUES['NEAR_TIGHT_MM']
+PARALLEL_LOOSE_DEG = _VALUES['PARALLEL_LOOSE_DEG']
+NEAR_LOOSE_MM = _VALUES['NEAR_LOOSE_MM']
 CAPILLARY_DEG = _VALUES['CAPILLARY_DEG']
 STAIR_DEG = _VALUES['STAIR_DEG']
 MIN_AREA_MM2 = _VALUES['MIN_AREA_MM2']
-WALL_NEAR_MM = _VALUES['WALL_NEAR_MM']
-WALL_MIN_AREA_MM2 = _VALUES['WALL_MIN_AREA_MM2']
 
-WALL_COS = math.cos(math.radians(WALL_DEG))
-FACING_COS = -math.cos(math.radians(FACING_DEG))
+FACE_NEAR_MM = NEAR_TIGHT_MM            # the farthest any two faces (or a face and a wall) can count
+WALL_COS = math.cos(math.radians(PARALLEL_LOOSE_DEG))     # within this of parallel to a wall: may count
+FACING_COS = -math.cos(math.radians(PARALLEL_LOOSE_DEG))  # within this of facing each other: may count
 CAPILLARY_COS = math.cos(math.radians(CAPILLARY_DEG))
 STAIR_COS = math.cos(math.radians(STAIR_DEG))
+
+
+def near_limit(off_deg):
+    """How close two flat faces (or a face and the wall it faces) must be to count, in mm, for faces
+    `off_deg` degrees off parallel (PQ-05, PQ-06; Calvin, 2026-12-02): NEAR_TIGHT_MM up to
+    PARALLEL_TIGHT_DEG, falling linearly to NEAR_LOOSE_MM at PARALLEL_LOOSE_DEG, and 0 (never) beyond.
+    Works on arrays."""
+    a = np.asarray(off_deg, float)
+    f = np.clip((a - PARALLEL_TIGHT_DEG) / max(PARALLEL_LOOSE_DEG - PARALLEL_TIGHT_DEG, 1e-9), 0.0, 1.0)
+    out = NEAR_TIGHT_MM + f * (NEAR_LOOSE_MM - NEAR_TIGHT_MM)
+    out = np.where(a > PARALLEL_LOOSE_DEG + 1e-9, 0.0, out)
+    return float(out) if out.ndim == 0 else out
+
+
+def near_limit_cos(cos_off):
+    """near_limit for the cosine of the angle off parallel (|cos|, 1 = parallel)."""
+    c = np.clip(np.abs(np.asarray(cos_off, float)), -1.0, 1.0)
+    return near_limit(np.degrees(np.arccos(c)))
 
 
 def markdown_table():

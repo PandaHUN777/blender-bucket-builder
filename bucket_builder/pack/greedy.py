@@ -60,6 +60,7 @@ class Greedy:
         self._turn_base = {}        # part -> (orientation, grid) its quarter turns are made from
         self.pose_penalty = None    # (part, orientation) -> mm added to every score of that pose
         self.nudge = None           # (bucket, part, orientation, cell) -> cell: a last move of the choice
+        self.wall_cost = None       # (bucket, pose, cell) -> mm added to that candidate's score (flat faces by a wall)
         self._extent = {}
         self.progress = (0, 0)
         self.cancel = False
@@ -384,6 +385,8 @@ class Greedy:
                     cand = lifted
                 cand = self._refine(bucket, p, cand, need)
                 sc = self._score(bucket, p, cand) + p.penalty
+                if self.wall_cost is not None:
+                    sc += self.wall_cost(bucket, p, cand)
                 if best is None or sc < best[0]:
                     best = (sc, cand)
         return best

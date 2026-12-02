@@ -86,8 +86,8 @@ numbers as placeholders).
   highest**. Raising the whole build off the floor does not change it.
 * **Avoid**: a limit; the packer builds higher rather than exceed it.
 * **Source**: practitioner (the definition over the filled height is a
-  correction from production experience); published. **Numbers**: 12 %
-  default. Published: 8 - 12 % as "a good compromise between throughput
+  correction from production experience); published. **Numbers**: 10 %
+  default (Calvin, 2026-12-02; 12 % before). Published: 8 - 12 % as "a good compromise between throughput
   and part quality", 8 - 10 % where mechanical properties matter [S2];
   over-packed builds also degrade the powder and its reuse [S2] and give
   more scatter between parts [S4].
@@ -121,23 +121,24 @@ numbers as placeholders).
 * **Avoid**: a soft goal: move or turn parts apart where that costs little
   height.
 * **Who cares**: customers who care about surfaces.
-* **Source**: practitioner. **Numbers**: assumed (faces from 2500 mm^2,
-  pairs closer than 10 mm, within 5 degrees of parallel).
+* **Source**: practitioner. **Numbers**: Calvin, 2026-12-02: faces from 2500 mm^2;
+  closer than 10 mm within 1 degree of parallel, 5 mm at 5 degrees, linear between,
+  never beyond 5 degrees (`pq_rules.near_limit`, shared with PQ-06).
 
 ### PQ-06 Large flat faces parallel to the side walls
 
 * **Problem**: the same kind of surface defect as PQ-05 on large faces
   that run parallel to a side wall.
 * **Cause**: not yet explained here.
-* **Detect**: large flat regions whose normal is within a few degrees of
-  the x or y axis. In the Problems list and the Build Report only a face that
-  faces a side wall closer than `WALL_NEAR_MM` counts, from `WALL_MIN_AREA_MM2`
-  (the owner, 2026-11-30: a face parallel to a wall far from it is no problem,
-  a smaller face right at the wall is). The packer's soft goal still
-  counts faces parallel to a wall anywhere.
+* **Detect**: a large flat face (2500 mm^2, as in every rule) facing a side
+  wall, its center closer to the wall than the sliding limit of PQ-05 allows
+  for how far off parallel it is (Calvin, 2026-12-02). The Problems list, the
+  Build Report and the packer's soft goal all count it this way (the packer
+  counted faces parallel to a wall anywhere until 2026-12-02).
 * **Avoid**: a soft goal: turn such parts about the vertical (45 degrees
   is the first thing tried).
-* **Source**: practitioner. **Numbers**: assumed (within 10 degrees).
+* **Source**: practitioner. **Numbers**: Calvin, 2026-12-02 (5 degrees; he also
+  gave "10 degrees off can be 5 mm from a wall", being confirmed).
 
 ### PQ-07 Large flat faces facing up ("capillary" or "meniscus" defect)
 
@@ -337,14 +338,13 @@ Every print-quality number the add-on uses lives in one module, `bucket_builder/
 <!-- pq-table -->
 | Rule | Shown as | Threshold | Value | Meaning | Source |
 | --- | --- | --- | --- | --- | --- |
-| PQ-05 | Flat Faces Close | `FACE_NEAR_MM` | 10 mm | large flat faces of two parts, facing each other, closer than this | practitioner, assumed |
-| PQ-05 | Flat Faces Close | `FACING_DEG` | 5 degrees | faces count as facing each other within this of opposite | assumed |
-| PQ-06 | Flat Face by a Wall | `WALL_DEG` | 10 degrees | a large flat face within this of parallel to a side wall | practitioner, assumed |
-| PQ-06 | Flat Face by a Wall | `WALL_NEAR_MM` | 10 mm | ... and facing that wall closer than this (the Problems list; the packer's soft goal counts such faces anywhere) | the owner, 2026-11-30 (number assumed) |
-| PQ-06 | Flat Face by a Wall | `WALL_MIN_AREA_MM2` | 1000 mm^2 | a flat face by a wall counts from this area (about 32 x 32 mm) | the owner, 2026-11-30 (number assumed) |
+| PQ-05/06 | Flat Faces Close, Flat Face by a Wall | `PARALLEL_TIGHT_DEG` | 1 degrees | two large flat faces facing each other, or a face and the side wall it faces, within this of parallel count when closer than NEAR_TIGHT_MM | Calvin, 2026-12-02 |
+| PQ-05/06 | Flat Faces Close, Flat Face by a Wall | `NEAR_TIGHT_MM` | 10 mm | ... the distance for faces within PARALLEL_TIGHT_DEG of parallel | Calvin, 2026-12-02 |
+| PQ-05/06 | Flat Faces Close, Flat Face by a Wall | `PARALLEL_LOOSE_DEG` | 5 degrees | at this far off parallel they count only closer than NEAR_LOOSE_MM (linear in between); beyond it they don't count | Calvin, 2026-12-02 |
+| PQ-05/06 | Flat Faces Close, Flat Face by a Wall | `NEAR_LOOSE_MM` | 5 mm | ... the distance for faces PARALLEL_LOOSE_DEG off parallel | Calvin, 2026-12-02 |
 | PQ-07 | Flat Face Up | `CAPILLARY_DEG` | 1 degrees | a large flat face facing up within this of flat: the capillary (meniscus) defect | practitioner |
 | PQ-09 | Shallow Face | `STAIR_DEG` | 10 degrees | a large flat face tilted more than the capillary limit but less than this: stair-stepping, worse than the capillary defect; 10 degrees and more is fine | the owner, 2026-11-19 |
-| PQ-05 | (all face rules) | `MIN_AREA_MM2` | 2500 mm^2 | a flat face counts from this area (50 x 50 mm) | assumed |
+| PQ-05 - 09 | (all face rules) | `MIN_AREA_MM2` | 2500 mm^2 | a flat face counts from this area (50 x 50 mm), in every rule | Calvin, 2026-12-02 |
 <!-- /pq-table -->
 
 ## Where the rules are used
@@ -362,7 +362,7 @@ Every print-quality number the add-on uses lives in one module, `bucket_builder/
 |---|---|---|
 | Gap between parts | 2 mm [S1]; 5 mm, over 10 mm for massive parts [S2]; 3 mm [S4]; 2 - 3 mm [S5] | 5 mm default (assumed); to be collected |
 | Gap to the walls | 10 - 20 mm [S2]; accurate parts away from the sides [S1] | 5 mm default (assumed); edges measured more accurate [S6] |
-| Density | 8 - 12 %, 8 - 10 % for strength [S2]; 8 - 10 % [S4] | 12 % default, over the filled height |
+| Density | 8 - 12 %, 8 - 10 % for strength [S2]; 8 - 10 % [S4] | 10 % default, over the filled height |
 | Layers | avoid large changes in printed area between layers [S2, S7] | even layers (PQ-04) |
 | Height | keep the build short; parts low [S1, S2, S4] | matters near the top only (PK-01) |
 | Faces | up-facing cosmetic faces over 20 degrees [S4, S5]; down-facing look better [S4] | PQ-05 - PQ-09 |

@@ -265,7 +265,7 @@ def _warm(batch, vlo, vhi, workers, cache, faces):
         if k not in faces and m.verts is not None:
             # (down to the wall rule's smaller area: the other rules skip what is under theirs)
             f = quality.flat_faces(m.verts, m.tris, np.asarray(M, float)[:3, :3],
-                                   min(quality.MIN_AREA, quality.WALL_MIN_AREA))
+                                   quality.MIN_AREA)
             faces[k] = f if len(f) else None
     return out
 

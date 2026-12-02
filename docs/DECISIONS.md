@@ -577,6 +577,40 @@ would undo the pack); not for Fix Issues (it mends a layout in place) nor the th
 add-on or the command line's `pack` (they don't go through the worker). With Leave Room for More Parts
 the free room is split around the build rather than kept on one side; whether that is wanted is open.
 
+**Stopping inside long steps (2026-12-01)**
+The owner: Esc and Stop Packing should stop fast. The job is a generator that yields after every part,
+so a stop waited for the step at hand. Measured end to end (stop file to the worker's exit, synthetic
+buckets, stops at 1, 3 and 6 s; `pack.stop` below): before, median 1.7 s, and 9 of 22 stops over 30 s
+(pringles and varied-chips inside the stacks stage, workshop inside the box stage's extreme points);
+the add-on killed those at 5 s. After: median 0.1 s, at most about 0.7 s. How: `pack/stop.py` (the
+driver says what stop means for its thread with `watching`; long loops call `check()`, which raises
+`Stopped`, a BaseException so the `except Exception` guards around optional stages don't swallow it,
+only where the state is whole); `Job.step` and `Greedy.run` catch it; worker processes check the
+parent's event the same way (every 20 ms at most, an Event costs a lock); a cancelled job terminates
+its pool (the interpreter's exit would wait for every task); the worker polls the stop file 20 times a
+second; a stopped stacks layout isn't given orientation numbers it never needed (a second for 50 free
+parts). The stacks stage's minutes came mostly from the engine painting collision regions inside the
+packer's own worlds (compaction, referee, Jiggle): they now set `World.paint = False`. Timing of the
+synthetic suite before and after is in the commit message of the Unreleased notes' build.
+
+**Flat-face thresholds from Calvin (2026-12-02)**
+One large-face size for every rule, 2500 mm² (`MIN_AREA_MM2`; the wall rule's 1000 mm² went). PQ-05
+and PQ-06 share one sliding rule (`pq_rules.near_limit`): within `PARALLEL_TIGHT_DEG` (1) of parallel a
+pair or a face and the wall it faces count closer than `NEAR_TIGHT_MM` (10), at `PARALLEL_LOOSE_DEG` (5)
+only closer than `NEAR_LOOSE_MM` (5), linear between, never beyond. He also gave "10 degrees off can be
+5 mm from a wall", which conflicts with 5 degrees; 5 is used and the angles are named constants. The
+distance of two faces a little off parallel is now measured from one face's center to the other's plane
+(the plane offsets alone shifted with where the part stood). The packer's wall goal weighs distance too
+(his earlier question, answered yes): greedy scores each candidate by the wall faces it would put within
+the limit (`Job._wall_cost`), the layout cost counts `quality.wall_faces`, and the pose penalty keeps
+only faces facing up. The 45-degree turns for parts with wall-parallel faces stay.
+
+**Density limit 10 % (2026-12-02)**
+Calvin: the default becomes 10 %, Print Quality First 10 %, Fewest Buckets 20 %. `pack_max_density`
+is a scene property: Blender stores a value only once it has been set, so scenes where nobody changed
+it read the new default and a value set by hand stays; no migration was added. The engine's
+`Settings.max_density` default follows (tests and the command line).
+
 ## Tried and abandoned
 
 **Hiding the snap wireframe**

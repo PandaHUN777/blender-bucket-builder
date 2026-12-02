@@ -213,9 +213,7 @@ ALTERNATIVES = (
     ('CURRENT', "Current Settings", "Current",
      "The Autopacking panel's own settings"),
 )
-QUALITY_MAX_DENSITY = 0.08      # Print Quality First: at most this density. Not an HP figure: the only one found
-                                # (8 - 10 % where mechanical properties matter) came through a third party
-                                # (Formlabs); the owner will confirm HP's own (2026-12-01). The panel's default is 12 %.
+QUALITY_MAX_DENSITY = 0.10      # Print Quality First: at most this density (Calvin, 2026-12-02; the panel's default too)
 FEWEST_MAX_DENSITY = 0.20       # Fewest Buckets: up to this density (the owner kept 20 %, 2026-12-01)
 
 
@@ -270,7 +268,7 @@ def summary(parts, placements, unplaced, vlo, vhi):
             f = faces.get(key)
             if f is None:
                 m = parts[p.part].mesh
-                f = faces[key] = quality.flat_faces(m.verts, m.tris, M[:3, :3], min_area=quality.WALL_MIN_AREA)
+                f = faces[key] = quality.flat_faces(m.verts, m.tris, M[:3, :3], min_area=quality.MIN_AREA)
             walls += len(quality.wall_faces(f, M[:3, 3], vlo, vhi))
             placed.append((n, f, M[:3, 3]))
             up += quality.top_area(f)[0]

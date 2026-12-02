@@ -352,7 +352,7 @@ class BucketBuilderSettings(PropertyGroup):
         description="Distance the packer keeps from the side walls of the build volume, in millimeters, when "
                     "the checker does not check the wall clearance (otherwise the packer uses that)")
     pack_max_density: FloatProperty(
-        name="Max Density", default=12.0, min=0.0, max=100.0, precision=1, subtype='NONE',
+        name="Max Density", default=10.0, min=0.0, max=100.0, precision=1, subtype='NONE',
         description="Highest 3D density (part volume / build area x packed height) in percent; "
                     "the packer builds higher rather than exceed it. 0: no limit")
     pack_z_step: FloatProperty(

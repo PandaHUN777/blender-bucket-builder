@@ -133,6 +133,8 @@ class Job:
         if settings.flat_rules:
             self.g.pose_penalty = self._pose_penalty
             self.g.nudge = self._nudge
+            if settings.flat_wall_weight:
+                self.g.wall_cost = self._wall_cost
         # The density limit, met at the end: pack as low as the parts go,
         # then lift them, evenly, until the build is as high as the limit
         # wants (lifting a few parts during packing, as greedy does, gives
@@ -526,7 +528,7 @@ class Job:
                 if who is not None:
                     who.append((i, c))
                 placed.append((len(placed), f, lay.bucket.translation(self.g.pose(i, k).grid, cell)))
-        return quality.assess(placed, pairs_out=pairs_out)
+        return quality.assess(placed, pairs_out=pairs_out, vlo=self.s.vlo, vhi=self.s.vhi)
 
     def _separate(self):
         """Large flat faces left facing each other closely: move one of the
@@ -1306,16 +1308,52 @@ class Job:
 
     def _pose_penalty(self, i, k):
         """Greedy's extra score for part i in orientation k: its large flat
-        faces parallel to a side wall."""
+        faces facing up (faces by a wall depend on where it goes: _wall_cost)."""
         from . import quality
         f = self._faces(i, k)
-        if f is None:
+        if f is None or not self.s.flat_top_weight:
             return 0.0
-        wall = (np.abs(f.n[:, 0]) > quality.WALL_COS) | (np.abs(f.n[:, 1]) > quality.WALL_COS)
-        c = self.s.flat_wall_weight * float(f.area[wall].sum())
-        if self.s.flat_top_weight:
-            c += self.s.flat_top_weight * quality.top_area(f)[1]
-        return c
+        return self.s.flat_top_weight * quality.top_area(f)[1]
+
+    def _wall_info(self, i, k):
+        """The large flat faces of part i in orientation k nearly parallel to a side wall, as
+        (face centers relative to the part, which wall each could face (0 - 3), how close it may come
+        before it counts, area), or None (cached)."""
+        from . import pq_rules, quality
+        cache = self.__dict__.setdefault('_walls_of', {})
+        key = (i, k)
+        if key not in cache:
+            f = self._faces(i, k)
+            rows = []
+            if f is not None:
+                for j in range(len(f)):
+                    pts = f.pts[j] if j < len(getattr(f, 'pts', ())) else None
+                    if f.area[j] < quality.MIN_AREA or pts is None or not len(pts):
+                        continue
+                    c = np.asarray(pts, float).reshape(-1, 3).mean(0)
+                    for ax in (0, 1):
+                        n = f.n[j][ax]
+                        if abs(n) > quality.WALL_COS:
+                            rows.append((c, ax if n < 0 else ax + 2, pq_rules.near_limit_cos(n), float(f.area[j])))
+            cache[key] = None if not rows else (np.array([r[0] for r in rows]), np.array([r[1] for r in rows]),
+                                                np.array([r[2] for r in rows]), np.array([r[3] for r in rows]))
+        return cache[key]
+
+    def _wall_cost(self, bucket, p, cell):
+        """Greedy's extra score for a candidate: the area of the part's large flat faces that would
+        stand by a side wall there (PQ-06 with the distance rule of pq_rules.near_limit; Calvin,
+        2026-12-02: the soft goal weighs distance too), times the wall weight."""
+        _, _, i, k = p.key
+        w = self._wall_info(i, k)
+        if w is None:
+            return 0.0
+        C, wall, lim, area = w
+        c = C + bucket.translation(p.grid, cell)
+        lo, hi = self.s.vlo, self.s.vhi
+        d = np.where(wall == 0, c[:, 0] - lo[0], np.where(wall == 1, c[:, 1] - lo[1],
+                     np.where(wall == 2, hi[0] - c[:, 0], hi[1] - c[:, 1])))
+        hit = (d > -lim) & (d < lim)
+        return self.s.flat_wall_weight * float(area[hit].sum()) if hit.any() else 0.0
 
     def _nudge(self, bucket, i, k, cell):
         """Greedy's choice for part i moved sideways away from large flat
