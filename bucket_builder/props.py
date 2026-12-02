@@ -815,6 +815,10 @@ class BucketBuilderPreferences(AddonPreferences):
         sub.active = self.use_xray
         sub.prop(self, "xray")
         col.prop(self, "badge_scale")
+        from .pack import native
+        row = layout.row()
+        row.label(text="Compiled packing code: " + native.status,
+                  icon='CHECKMARK' if native.lib is not None else 'ERROR')
         col = layout.column()
         col.prop(self, "budget_ms")
         col.prop(self, "max_tris_millions")

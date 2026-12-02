@@ -12,20 +12,28 @@ import sys
 import numpy as np
 
 lib = None
+# why the compiled library is or isn't in use, for the preferences (a silent NumPy fallback is slow)
+status = "not loaded"
 
 _NAME = {'win32': 'bbcore.dll', 'darwin': 'bbcore.dylib'}.get(sys.platform, 'bbcore.so')
 
 
 def _load():
     global lib
+    global status
     if os.environ.get('BB_NATIVE', '1') == '0':
+        status = "off (BB_NATIVE=0)"
         return
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), _NAME)
     if not os.path.exists(path):
+        status = "no %s for this platform" % _NAME
+        print("Bucket Builder: %s; using the slower NumPy code" % status)
         return
     try:
         L = ctypes.CDLL(path)
-    except OSError:
+    except OSError as e:
+        status = "%s failed to load (%s)" % (_NAME, e)
+        print("Bucket Builder: %s; using the slower NumPy code" % status)
         return
     P = ctypes.c_void_p
     L.bb_version.restype = ctypes.c_int
@@ -49,7 +57,10 @@ def _load():
                                   ctypes.c_int64, ctypes.c_double, P, P]
         L.bb_box_dirs.restype = ctypes.c_int64
         L.bb_box_extents.argtypes = [P, ctypes.c_int64, P, ctypes.c_int64, P]
+    if v < 2:
+        status = "%s too old (version %d)" % (_NAME, v)
     if v >= 2:
+        status = "loaded (%s, version %d)" % (_NAME, v)
         lib = L
         lib.has_extremes = v >= 3
         lib.has_box = v >= 4

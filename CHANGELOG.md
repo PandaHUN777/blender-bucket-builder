@@ -3,7 +3,9 @@
 Versions are tagged `vX.Y.Z` on GitHub, each with a pre-release and its zip. Notes on versions
 before 1.6.4 are in `AGENTS.md` ("Working notes: state") and the GitHub releases.
 
-## Unreleased
+## 1.8.0 (2026-12-01)
+
+* **Preferences show whether the compiled packing code loaded** (and the console says why when it didn't). Without it, the smallest box and packing fall back to much slower NumPy code without telling anyone.
 
 * **Bucket Monitoring switches all three checks** (the button at the top of the Bucket Monitor tab):
   a click turns Detect Collisions, Monitor Build Volume and Evaluate Density on together, or, while any
