@@ -447,6 +447,12 @@ class BucketBuilderSettings(PropertyGroup):
                     "Off: at the end the parts are spread out to take all the room they have, from "
                     "each other and from the walls, without raising the build",
         default=False)
+    pack_center: BoolProperty(
+        name="Center in Bucket",
+        description="At the end, move the packed parts together to the middle of the bucket in X and Y, "
+                    "so a build that doesn't fill the floor is not pushed into a corner. The gaps between "
+                    "parts and the heights stay as they are. A bucket with locked parts is left in place",
+        default=True)
     pack_overflow: BoolProperty(
         name="Overflow Into New Buckets",
         description="Pack From Scratch: parts that don't fit go into a new bucket with the same printer, "

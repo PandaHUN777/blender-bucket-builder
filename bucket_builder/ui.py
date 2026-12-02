@@ -631,6 +631,7 @@ class BUCKETBUILDER_PT_pack(_Base, Panel):
             col.prop(st, "pack_wall_gap")
         col.prop(st, "pack_max_density")
         layout.prop(st, "pack_leave_room")
+        layout.prop(st, "pack_center")
         layout.prop(st, "pack_overflow")
         header, body = layout.panel("bucketbuilder_pack_advanced", default_closed=True)
         header.label(text="Advanced")

@@ -7,6 +7,10 @@ before 1.6.4 are in `AGENTS.md` ("Working notes: state") and the GitHub releases
 
 * **Shells within a part are no longer a mesh warning** (touching or overlapping): slicing fuses them
   into one solid. The Union Shells repair went with it.
+* **Packed builds are centered in X and Y** (#60, Center in Bucket under Autopacking, on by default): at the
+  end of a pack, each bucket's parts move together to the middle of the floor, so a sparse build no longer
+  sits in a corner. Gaps, heights and the arrangement don't change; a bucket with locked parts stays put,
+  and Fix Issues doesn't center.
 
 ## 1.8.0 (2026-12-01)
 

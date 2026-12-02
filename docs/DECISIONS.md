@@ -563,6 +563,20 @@ screenshots found a freeze: a stop that came while the worker was inside a long 
 pipe open. stderr now goes to a file in the job folder, the worker's stage thread sets `cancel` when it
 sees the stop file, and a kill takes the process group (POSIX) or tree (`taskkill /T`, Windows).
 
+**Packed builds are centered in X and Y (2026-12-01, #60)**
+The owner: "if you have a sparse build like that, we tend to center the builds in XY rather than having
+parts shoved against walls / into corners." The packer fills from the lowest corner, so the worker now
+moves each bucket's whole layout at the end (`pack/center.py`, `worker._center`, after the final Spread,
+also after a stop): the same free room on both sides of X and of Y, measured on the parts' hull points.
+A rigid move keeps every gap and height, and the room to a wall only grows on the side that had less, so
+the layout stays as valid as it was. Choices made by the agent: a setting (`Settings.center_xy`, the
+panel's Center in Bucket, on by default) rather than always on, for builds meant to be filled by hand
+from one side; always centered, not only below some coverage (a full floor moves by less than a cell);
+buckets with locked parts left alone (the locked parts can't move, and moving the others around them
+would undo the pack); not for Fix Issues (it mends a layout in place) nor the threaded fallback in the
+add-on or the command line's `pack` (they don't go through the worker). With Leave Room for More Parts
+the free room is split around the build rather than kept on one side; whether that is wanted is open.
+
 ## Tried and abandoned
 
 **Hiding the snap wireframe**

@@ -44,6 +44,8 @@ class Settings:
     spread_aim: float = None          # mm: after packing, spread the parts toward this clearance and beyond, within
                                       # the packed height (pack.spread); None: leave them dense (room for more parts)
     spread_seconds: float = 60.0      # time the final spread may take
+    center_xy: bool = True            # at the end, each bucket's layout moved as a whole to the middle in X and Y
+                                      # (pack.center, #60); buckets with locked parts stay as they are
     jiggle_reseat: int = 3            # Jiggle may take out and place again this many parts that small moves
                                       # cannot free (0: never); what solved the owner's challenge build
     jiggle_major: bool = False        # Jiggle may turn a stuck part by 90 / 180 degrees where it is

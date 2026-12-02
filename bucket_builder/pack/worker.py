@@ -33,7 +33,7 @@ SETTINGS = ('gap', 'gap_aim', 'jiggle_reach', 'jiggle_reseat', 'jiggle_turns', '
             'layer_weight', 'candidates', 'time_limit', 'time_budget', 'preset', 'seed', 'compact', 'spread_z',
             'stall_time', 'restarts', 'jiggle', 'flat_rules', 'flat_pair_weight', 'flat_wall_weight',
             'flat_top_weight', 'spread_scale', 'height_far', 'height_top', 'height_band', 'near_top_extra',
-            'spread_aim', 'spread_seconds')
+            'spread_aim', 'spread_seconds', 'center_xy')
 
 
 def write_job(folder, parts, settings, locked=(), start=None, mode='pack', overflow=0, workers=None,
@@ -185,6 +185,8 @@ def main(folder):
         report(final=True)
         if s.spread_aim and not jb.cancel and state.get('placements'):
             _spread(folder, state, parts, s, locked, stop)
+        if s.center_xy and state.get('placements'):
+            _center(state, parts, s, locked)
         if job.get('summary') and state.get('placements'):
             from . import multi
             from .problem import Placement
@@ -226,6 +228,29 @@ def _spread(folder, state, parts, s, locked, stop):
     state['placements'] = out
     state['log'] = list(state.get('log') or []) + said
     state['version'] = int(state.get('version') or 0) + 1
+
+
+def _center(state, parts, s, locked):
+    """Each bucket's layout moved as a whole to the middle of the volume in X and Y (pack.center,
+    #60). A bucket with locked parts (the first, when there are any) stays where it is."""
+    from . import center
+    rows = [list(r) + [0] * (5 - len(r)) for r in state['placements']]
+    said = []
+    for b in sorted({r[4] for r in rows}):
+        if b == 0 and locked:
+            continue
+        idx = [n for n, r in enumerate(rows) if r[4] == b]
+        items = [(parts[rows[n][0]].mesh, np.asarray(rows[n][3], float).reshape(4, 4)) for n in idx]
+        Ms, d = center.centered(items, s.vlo, s.vhi)
+        if not d.any():
+            continue
+        for n, M in zip(idx, Ms):
+            rows[n][3] = M.ravel().tolist()
+        said.append('centered%s: moved %.1f mm in X, %.1f mm in Y' % (' (bucket %d)' % (b + 1) if b else '', d[0], d[1]))
+    if said:
+        state['placements'] = rows
+        state['log'] = list(state.get('log') or []) + said
+        state['version'] = int(state.get('version') or 0) + 1
 
 
 def _soft(folder, state, parts, s, locked, t0):
