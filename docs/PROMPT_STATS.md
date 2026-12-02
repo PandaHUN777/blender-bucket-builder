@@ -31,7 +31,7 @@ Little things the maintainer asked for or caught, what the status page shows. Co
 
 | Bugs found | UI tweaks | New features | Direction | Total |
 |---|---|---|---|---|
-| 25 | 41 | 40 | 53 | 159 |
+| 25 | 42 | 41 | 54 | 162 |
 
 ## Sessions
 
@@ -41,6 +41,7 @@ line counts once, in the session it came up in.
 
 | Date | Tool and model | Prompts | Steering lines |
 |---|---|---|---|
+| 2026-12-01 (master switch, overflow buckets, Compare Layouts) | Claude Code (workstation), Opus 5.5, sent by an orchestrating session | 1 | 3 |
 | 2026-11-30 (round 2: buckets, dense arrows, badge, smallest box) | Claude Code (workstation), Opus 5.5, sent by an orchestrating session | 1 | 8 |
 | 2026-11-30 | Claude Code (workstation), Opus 5.5, one of three parallel sessions sent by an orchestrating session (density plot, several buckets) | 1 | 6 |
 | 2026-11-30 (packer: box stage, progress) | Claude Code (workstation), Opus 5.5, sent by an orchestrating session | 1 | 4 |
@@ -63,6 +64,9 @@ What the owner decided, corrected, taught, tested or changed in scope that
 the work would not have done on its own, newest first. `docs/TALLY.md` has
 the detail.
 
+- 2026-12-01 [ui]: the Bucket Monitoring button should switch Detect Collisions, Monitor Build Volume and Evaluate Density on and off together.
+- 2026-12-01 [feature]: by default, parts that don't fit the first bucket go into a second (and more), with an option to turn it off; he had not found the buckets.
+- 2026-12-01 [direction][feature]: a colleague's idea, relayed: alternative packs side by side (print quality in two buckets against everything in one), packing live, keep one.
 - 2026-11-30 [ui]: choosing a bucket in the list should frame the view on it, like View Selected, without changing the selection.
 - 2026-11-30 [feature]: an eye per bucket in the list, to hide buckets without the Outliner (hidden in some templates; many buckets of complex parts slow the viewport).
 - 2026-11-30 [direction]: the first bucket stays undeletable; clearances and checks stay shared across buckets.

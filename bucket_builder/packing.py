@@ -24,7 +24,7 @@ from bpy.props import BoolProperty, EnumProperty, FloatProperty
 from bpy.types import Operator
 
 from . import monitor, props
-from .pack import job as J, metrics, safe, tempdir, worker
+from .pack import job as J, metrics, multi, safe, tempdir, worker
 from .pack.meshio import Mesh
 from .pack.problem import Part, Settings, group_key
 
@@ -209,7 +209,8 @@ class BUCKETBUILDER_OT_pack(Operator):
         return res
 
     def invoke(self, context, event):
-        if JOB['running']:
+        from . import compare
+        if JOB['running'] or compare.running():
             self.report({'WARNING'}, "A packing run is already going on")
             return {'CANCELLED'}
         if not self._prepare(context):
@@ -243,6 +244,7 @@ class BUCKETBUILDER_OT_pack(Operator):
         self._shown = (0, 0.0)                   # (version of the layout shown, when)
         self._stop_t = None
         LEFT.clear()
+        SPLIT.clear()
         JOB.update(running=True, done=0, total=sum(p.quantity for p in self._parts), eta=None,
                    elapsed=0.0, stopping=False, phase='greedy', height=0.0, first_height=None,
                    budget=self._settings.time_budget, budget0=self._settings.time_budget, time_left=None, stage=None, seconds=0.0,
@@ -258,7 +260,8 @@ class BUCKETBUILDER_OT_pack(Operator):
     def _start_process(self, exe):
         tempdir.sweep_stale()                  # (what an earlier run left if Blender was killed)
         self._dir = tempdir.new_job_folder()
-        worker.write_job(self._dir, self._parts, self._settings, self._lock, self._start, self._mode)
+        worker.write_job(self._dir, self._parts, self._settings, self._lock, self._start, self._mode,
+                         overflow=multi.MAX_BUCKETS if self._overflow else 0)
         addon = os.path.dirname(os.path.abspath(__file__))
         code = ("import sys; sys.path.insert(0, %r); from pack.worker import main; sys.exit(main(%r))"
                 % (addon, self._dir))
@@ -300,7 +303,7 @@ class BUCKETBUILDER_OT_pack(Operator):
         except Exception:                               # noqa: BLE001
             return ''
 
-    def _prepare(self, context):
+    def _prepare(self, context, make_job=True):
         scene = context.scene
         st = props.settings(scene)
         move, locked = candidates(context, self.selected_only, obstacles=True)
@@ -356,18 +359,30 @@ class BUCKETBUILDER_OT_pack(Operator):
         self._settings = s
         self._start = start if (self.improve or self.fix != 'NONE') else None
         self._mode = 'pack' if self.fix == 'NONE' else self.fix.lower()
+        # Pack From Scratch: parts that don't fit go on into new buckets (the owner, 2026-12-01)
+        self._overflow = bool(st.pack_overflow and self._mode == 'pack' and not self.improve)
+        from . import buckets
+        self._base = st.bucket_live if buckets.several(st) else 0
+        self._bmap = {0: self._base}            # the job's bucket -> the file's bucket
+        self._where = {}                        # object pointer -> the job's bucket it was put in
+        self._group = 0
         if self._mode != 'pack':
             s.time_budget = float(st.pack_jiggle_time)
             s.jiggle_turns = 4.0 if st.pack_jiggle_minor else 0.0
             s.jiggle_major = bool(st.pack_jiggle_major)
             s.jiggle_reseat = 3 if st.pack_jiggle_reseat else 0
             self._job = None
+        elif not make_job:
+            self._job = None                    # (Compare Layouts makes its own)
+        elif self._overflow:
+            self._job = multi.Overflow(self._parts, s, lock, start=self._start)
         else:
             self._job = J.Job(self._parts, s, lock, start=self._start)
         self._result = None
         self._error = None
         self._t0 = time.perf_counter()
         self._lock = lock
+        self._locked_objs = list(locked)
         return True
 
     def _status(self, context):
@@ -489,11 +504,46 @@ class BUCKETBUILDER_OT_pack(Operator):
             self._shown = (v, time.perf_counter())
             self._applied = 0
         for p in res.placements[self._applied:]:
-            o = self._objects[p.part][p.copy]
-            M = p.matrix.copy()
-            M[:3, :] /= k
-            o.matrix_world = _matrix(M)
+            self._place(context, p)
         self._applied = len(res.placements)
+
+    def _bucket(self, context, b):
+        """The file's bucket for the job's bucket b: made beside the others, with the printer of the
+        bucket packed, when the first part goes into it. Buckets of one job share a color."""
+        from . import buckets
+        i = self._bmap.get(b)
+        if i is not None:
+            return i
+        scene = context.scene
+        st = props.settings(scene)
+        if not self._group:
+            self._group = buckets.next_group(st) if buckets.several(st) else 1
+        for j in range(1, b + 1):
+            if j not in self._bmap:
+                self._bmap[j] = buckets.new_bucket(scene, like=self._base)
+                st.buckets[self._bmap[j]].group = self._group
+        st.buckets[self._base].group = self._group
+        buckets.rescope(scene)
+        return self._bmap[b]
+
+    def _place(self, context, p):
+        """Put the object of placement p where the job put it, in the bucket it went into."""
+        o = self._objects[p.part][p.copy]
+        M = p.matrix.copy()
+        b = int(getattr(p, 'bucket', 0) or 0)
+        if b:
+            from . import buckets
+            st = props.settings(context.scene)
+            i = self._bucket(context, b)
+            M[:3, 3] += buckets.box_mm(st, i)[0] - buckets.box_mm(st, self._base)[0]
+        if self._where.get(o.as_pointer(), 0) != b:
+            from . import buckets
+            buckets.assign(context.scene, o, self._bmap[b])
+            self._where[o.as_pointer()] = b
+            buckets.rescope(context.scene)
+        M[:3, :] /= self._k                     # mm -> scene units
+        o.matrix_world = _matrix(M)
+        return o
 
     def _stage_beside(self, objs):
         """Put objects in a row beside the volume (+X side), out of the way."""
@@ -513,31 +563,42 @@ class BUCKETBUILDER_OT_pack(Operator):
         k = self._k
         placed = set()
         for p in res.placements:
-            o = self._objects[p.part][p.copy]
-            M = p.matrix.copy()
-            M[:3, :] /= k                        # mm -> scene units
-            o.matrix_world = _matrix(M)
+            o = self._place(context, p)
             placed.add(o.as_pointer())
         # parts that did not fit go in a row beside the volume, out of the way
+        n_buckets = 1 + max([int(getattr(p, 'bucket', 0) or 0) for p in res.placements], default=0)
         rest = [o for objs in self._objects for o in objs if o.as_pointer() not in placed]
         missing = len(rest)
         self._stage_beside(rest)
         context.view_layer.update()
         LEFT.clear()
+        SPLIT.clear()
+        if n_buckets > 1:
+            # the badge says "Packed into N buckets" until anything changes
+            objs = [o for objs in self._objects for o in objs]
+            SPLIT.update(scene=context.scene.name, n=n_buckets, names=[o.name for o in objs],
+                         sig=_fingerprint(context.scene, [o.name for o in objs]), checked=time.perf_counter())
         if missing and self._mode == 'pack':
             # the badge says "N parts didn't fit" instead of "staged outside" until anything changes
             objs = [o for objs in self._objects for o in objs]
             LEFT.update(scene=context.scene.name, n=missing, names=[o.name for o in objs],
                         sig=_fingerprint(context.scene, [o.name for o in objs]), checked=time.perf_counter())
-        rep = metrics.measure(res.items(self._parts) + [('locked', m, M) for m, M in self._lock],
+        first = [p for p in res.placements if not getattr(p, 'bucket', 0)]
+        rep = metrics.measure([('%d' % n, self._parts[p.part].mesh, p.matrix) for n, p in enumerate(first)]
+                              + [('locked', m, M) for m, M in self._lock],
                               self._vlo, self._vhi)              # (the whole build: locked parts too)
         total = sum(len(objs) for objs in self._objects)
-        msg = "%s %d of %d parts in %.1f s: height %.1f mm, density %.1f %%" % (
-            "Jiggled" if self._mode != 'pack' else "Packed", len(res.placements), total,
-            time.perf_counter() - self._t0, rep.height, 100.0 * (rep.density or 0.0))
-        first = JOB.get('first_height')
-        if first and first > rep.height + 0.05:
-            msg += " (first layout %.1f mm)" % first
+        if n_buckets > 1:
+            msg = "Packed %d of %d parts into %d buckets in %.1f s: the first %.1f mm high, density %.1f %%" % (
+                len(res.placements), total, n_buckets, time.perf_counter() - self._t0, rep.height,
+                100.0 * (rep.density or 0.0))
+        else:
+            msg = "%s %d of %d parts in %.1f s: height %.1f mm, density %.1f %%" % (
+                "Jiggled" if self._mode != 'pack' else "Packed", len(res.placements), total,
+                time.perf_counter() - self._t0, rep.height, 100.0 * (rep.density or 0.0))
+        first_h = JOB.get('first_height')
+        if first_h and first_h > rep.height + 0.05 and n_buckets == 1:
+            msg += " (first layout %.1f mm)" % first_h
         if missing:
             why = sorted({u[2] for u in res.unplaced}) or ['stopped']
             msg += "; %d left beside the volume (%s)" % (missing, ", ".join(why))
@@ -844,10 +905,42 @@ def didnt_fit(scene):
     return LEFT['n']
 
 
+SPLIT = {}      # the last pack's overflow into new buckets: {scene, n, names, sig, checked}
+
+
+def split_into(scene):
+    """How many buckets the last pack filled, while nothing has changed since; 0 otherwise (and for
+    a pack into one bucket)."""
+    if not SPLIT or JOB['running'] or scene is None or SPLIT.get('scene') != scene.name:
+        return 0
+    now = time.perf_counter()
+    if now - SPLIT['checked'] > 0.25:
+        SPLIT['checked'] = now
+        try:
+            same = _fingerprint(scene, SPLIT['names']) == SPLIT['sig']
+        except Exception:                         # noqa: BLE001
+            same = False
+        if not same:
+            SPLIT.clear()
+            return 0
+    return SPLIT['n']
+
+
 ALL_FIT = "All parts fit"
 
 
 def progress_view():
+    """progress_view_one, saying which bucket the packer fills when it has gone on into new ones
+    (Overflow Into New Buckets)."""
+    title, detail, frac = _progress_view()
+    st = JOB.get('stage') or {}
+    b = int(st.get('bucket') or 0) if isinstance(st, dict) else 0
+    if b and JOB['running'] and not JOB['stopping'] and JOB.get('phase') != 'spreading':
+        detail = "new bucket %d; %s" % (b + 1, detail) if detail else "new bucket %d" % (b + 1)
+    return title, detail, frac
+
+
+def _progress_view():
     """(headline, detail, fraction 0 - 1 or None) of the packer's progress: one wording for the
     badge, the panel and the status bar (the owner, 2026-11-30: say which step it is on, let the pie
     move during each step, and give a time only where it is honest)."""
@@ -934,8 +1027,8 @@ def _duration(s):
 def _result_from(r):
     from .pack.problem import Placement, Result
     res = Result()
-    res.placements = [Placement(int(i), int(c), np.array(m, float).reshape(4, 4), int(k))
-                      for i, c, k, m in r['placements']]
+    res.placements = [Placement(int(row[0]), int(row[1]), np.array(row[3], float).reshape(4, 4), int(row[2]), None,
+                                int(row[4]) if len(row) > 4 else 0) for row in r['placements']]
     res.unplaced = [(int(i), int(c), why) for i, c, why in r['unplaced']]
     res.seconds = r.get('seconds', 0.0)
     return res

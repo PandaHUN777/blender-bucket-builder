@@ -36,11 +36,14 @@ SETTINGS = ('gap', 'gap_aim', 'jiggle_reach', 'jiggle_reseat', 'jiggle_turns', '
             'spread_aim', 'spread_seconds')
 
 
-def write_job(folder, parts, settings, locked=(), start=None, mode='pack'):
+def write_job(folder, parts, settings, locked=(), start=None, mode='pack', overflow=0, workers=None,
+              summary=False):
     """Write what a worker needs: parts (meshes shared by identity),
     settings, locked (mesh, 4 x 4) pairs, and optionally the layout to start
     from ({(part, copy): 4 x 4}).  Geometry and numbers only: the worker
-    needs no names, so the parts are numbered here (part-001 ...)."""
+    needs no names, so the parts are numbered here (part-001 ...).
+    `overflow` > 1: parts left out go into up to that many buckets (pack.multi); `workers`: the
+    job's processes (None: its own choice); `summary`: the numbers of pack.multi.summary at the end."""
     arrays, meshes, spec = {}, {}, []
     for p in parts:
         j = meshes.get(id(p.mesh))
@@ -62,6 +65,7 @@ def write_job(folder, parts, settings, locked=(), start=None, mode='pack'):
     np.savez(os.path.join(folder, 'job.npz'), **arrays)
     job = {'parts': spec, 'locked': len(locked), 'vlo': list(map(float, settings.vlo)),
            'vhi': list(map(float, settings.vhi)), 'start': st, 'mode': mode,
+           'overflow': int(overflow or 0), 'workers': workers, 'summary': bool(summary),
            'settings': {k: getattr(settings, k) for k in SETTINGS}}
     with open(os.path.join(folder, 'job.json'), 'w') as f:
         json.dump(job, f)
@@ -129,7 +133,12 @@ def main(folder):
             return _fix(folder, state, parts, s, locked, start, job['mode'] == 'fix_tighten', t0)
         if s.gap_aim and s.gap_aim > s.gap and not start:
             return _soft(folder, state, parts, s, locked, t0)
-        jb = J.Job(parts, s, locked, start=start)
+        kw = {} if not job.get('workers') else {'workers': int(job['workers'])}
+        if int(job.get('overflow') or 0) > 1:
+            from . import multi
+            jb = multi.Overflow(parts, s, locked, start=start, max_buckets=int(job['overflow']), **kw)
+        else:
+            jb = J.Job(parts, s, locked, start=start, **kw)
         stop = os.path.join(folder, 'stop')
         last = [0.0, -1, -1]
 
@@ -153,9 +162,10 @@ def main(folder):
             state['log'] = jb.log[-20:]
             if changed or final:
                 last[1], last[2] = jb.version, n_now
-                state['placements'] = [[p.part, p.copy, p.orientation, np.asarray(p.matrix).ravel().tolist()]
-                                       for p in res.placements]
+                state['placements'] = [[p.part, p.copy, p.orientation, np.asarray(p.matrix).ravel().tolist(),
+                                        int(getattr(p, 'bucket', 0) or 0)] for p in res.placements]
                 state['unplaced'] = [[i, c, why] for i, c, why in res.unplaced]
+                state['buckets'] = 1 + max([r[4] for r in state['placements']], default=0)
             state['seconds'] = now - t0
             _write(folder, state)
 
@@ -175,6 +185,14 @@ def main(folder):
         report(final=True)
         if s.spread_aim and not jb.cancel and state.get('placements'):
             _spread(folder, state, parts, s, locked, stop)
+        if job.get('summary') and state.get('placements'):
+            from . import multi
+            from .problem import Placement
+            state['phase'] = 'measuring'
+            _write(folder, state)
+            rows = [Placement(i, c, np.asarray(M, float).reshape(4, 4), k, None, int(b))
+                    for i, c, k, M, b in state['placements']]
+            state['summary'] = multi.summary(parts, rows, state['unplaced'], s.vlo, s.vhi)
         state['finished'] = True
         _write(folder, state)
     except Exception:
@@ -191,12 +209,22 @@ def _spread(folder, state, parts, s, locked, stop):
     from . import spread
     state['phase'] = 'spreading'
     _write(folder, state)
-    rows = state['placements']
-    items = [(parts[i].mesh, np.asarray(M, float).reshape(4, 4)) for i, _c, _k, M in rows]
-    Ms, reached, steps = spread.spread(items, s.vlo, s.vhi, s.gap, s.wall_gap, locked, aim=s.spread_aim,
-                                       seconds=s.spread_seconds, stop=lambda: os.path.exists(stop))
-    state['placements'] = [[i, c, k, np.asarray(M).ravel().tolist()] for (i, c, k, _M), M in zip(rows, Ms)]
-    state['log'] = list(state.get('log') or []) + ['spread: every pair at least %.1f mm apart (%d steps)' % (reached, steps)]
+    rows = [list(r) + [0] * (5 - len(r)) for r in state['placements']]
+    out = list(rows)
+    said = []
+    # each bucket on its own (pack.multi): the locked parts are in the first one only
+    for b in sorted({r[4] for r in rows}):
+        idx = [n for n, r in enumerate(rows) if r[4] == b]
+        items = [(parts[rows[n][0]].mesh, np.asarray(rows[n][3], float).reshape(4, 4)) for n in idx]
+        Ms, reached, steps = spread.spread(items, s.vlo, s.vhi, s.gap, s.wall_gap, locked if b == 0 else (),
+                                           aim=s.spread_aim, seconds=s.spread_seconds,
+                                           stop=lambda: os.path.exists(stop))
+        for n, M in zip(idx, Ms):
+            i, c, k, _M, bb = rows[n]
+            out[n] = [i, c, k, np.asarray(M).ravel().tolist(), bb]
+        said.append('spread: every pair at least %.1f mm apart (%d steps)' % (reached, steps))
+    state['placements'] = out
+    state['log'] = list(state.get('log') or []) + said
     state['version'] = int(state.get('version') or 0) + 1
 
 

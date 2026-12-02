@@ -3,6 +3,24 @@
 Versions are tagged `vX.Y.Z` on GitHub, each with a pre-release and its zip. Notes on versions
 before 1.6.4 are in `AGENTS.md` ("Working notes: state") and the GitHub releases.
 
+## Unreleased
+
+* **Bucket Monitoring switches all three checks** (the button at the top of the Bucket Monitor tab):
+  a click turns Detect Collisions, Monitor Build Volume and Evaluate Density on together, or, while any
+  of them is on, off together. It is lit while any check is on and says "2 of 3" when only some are;
+  each check still has its own switch below.
+* **Overflow Into New Buckets** (Autopacking, on by default): when Pack From Scratch can't fit every part,
+  it makes a new bucket with the same printer beside the first and packs the rest there, and so on until
+  every part is in (or a part fits no bucket, e.g. larger than the printer). Buckets packed together share
+  an outline color; the badge says "Packed into 2 buckets" and the result line names the count. With the
+  option off, the parts wait beside the bucket as before ("N Parts Didn't Fit").
+* **Buckets in the Bucket Packer tab too:** a Buckets section at the top of Autopacking holds the same list
+  and New Bucket / Duplicate buttons as the Bucket Monitor tab.
+* **Compare Layouts (prototype, #59):** packs the active bucket's parts for two or three goals at once
+  (Print Quality First, Fewest Buckets, Current Settings), each as a row of buckets in its own color, live,
+  side by side; a table gives each layout's buckets, height, density and flat-face notes, and Keep moves
+  the parts to the chosen layout and deletes the others' copies.
+
 ## 1.7.0 (2026-11-30)
 
 * **Collisions are painted where they really are** (#44): once the parts stop moving, red hatching

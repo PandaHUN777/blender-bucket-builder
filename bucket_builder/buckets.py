@@ -25,6 +25,31 @@ from . import monitor, props
 FIELDS = ('printer', 'printer_last', 'volume_size', 'volume_align', 'volume_offset')
 GAP_MIN_MM = 50.0        # between two buckets side by side (a quarter of the width, at least this)
 
+# Outline colors of buckets packed together (one job's overflow, one alternative of Compare Layouts),
+# in the space of the overlay's colors (COLOR_GAMMA). Away from the problem colors (red, orange,
+# magenta) and from the default volume blue.
+PALETTE = ((0.30, 0.90, 0.45), (1.00, 0.82, 0.20), (0.72, 0.56, 1.00), (0.20, 0.88, 0.85), (0.75, 1.00, 0.30))
+
+
+def group_color(group):
+    """The outline color of a group of buckets (RGBA), or None for no group."""
+    if not group:
+        return None
+    return PALETTE[(group - 1) % len(PALETTE)] + (1.0,)
+
+
+def color_of(bucket):
+    return group_color(getattr(bucket, 'group', 0))
+
+
+def next_group(st):
+    """A group number no bucket or layout on show uses yet."""
+    used = {b.group for b in st.buckets} | {a.group for a in getattr(st, 'alternatives', ())}
+    g = 1
+    while g in used:
+        g += 1
+    return g
+
 
 def several(st):
     """True if the scene holds more than one bucket."""
@@ -349,20 +374,32 @@ def _unique_name(st):
     return "Bucket %d" % n
 
 
-def new_bucket(scene, like=None):
+def gap_mm(size):
+    """The gap between two buckets of this size side by side."""
+    return max(GAP_MIN_MM, round(0.25 * float(size[0]) / 10.0) * 10.0)
+
+
+def new_bucket(scene, like=None, row_y=None, name=None):
     """Add a bucket with the printer of bucket `like` (the active one by default), to the right of
-    the rightmost bucket, and its collection. Returns its index (not made active)."""
+    the rightmost bucket, and its collection. Returns its index (not made active). With `row_y` (mm),
+    the bucket goes into the row of buckets whose volume starts at that y: right of the rightmost
+    of them, or above the first bucket if the row is empty (Compare Layouts' rows)."""
     st = props.settings(scene)
     _start(st)
     like = st.bucket_live if like is None else like
     f = _fields(st, like)
     size = np.asarray(f['volume_size'], float)
-    right = max(float(box_mm(st, i)[1][0]) for i in range(len(st.buckets)))
     first = box_mm(st, 0)[0]
-    gap = max(GAP_MIN_MM, round(0.25 * size[0] / 10.0) * 10.0)
-    lo = np.array([right + gap, first[1], first[2]])
+    gap = gap_mm(size)
+    if row_y is None:
+        right = max(float(box_mm(st, i)[1][0]) for i in range(len(st.buckets)))
+        lo = np.array([right + gap, first[1], first[2]])
+    else:
+        row = [box_mm(st, i) for i in range(len(st.buckets)) if abs(float(box_mm(st, i)[0][1]) - row_y) < 1e-3]
+        x = max(float(hi[0]) for _lo, hi in row) + gap if row else float(box_mm(st, like)[0][0])
+        lo = np.array([x, float(row_y), first[2]])
     off = lo - _lo_of(size, f['volume_align'], (0.0, 0.0, 0.0))
-    name = _unique_name(st)
+    name = name or _unique_name(st)
     coll = bpy.data.collections.new(name)
     scene.collection.children.link(coll)
     b = st.buckets.add()
@@ -373,6 +410,34 @@ def new_bucket(scene, like=None):
     b.volume_align = f['volume_align']
     b.volume_offset = tuple(float(v) for v in off)
     return len(st.buckets) - 1
+
+
+def assign(scene, obj, i, home=None):
+    """Make obj a part of bucket i, as Move to Collection does: into its collection and out of
+    every other bucket's. The first bucket has no collection: obj leaves the other buckets' and goes
+    back to `home` (its collections from before, if given) or the scene's collection when it is in
+    no other collection."""
+    st = props.settings(scene)
+    if not several(st):
+        return
+    target = st.buckets[i].collection if i > 0 else None
+    bucket_colls = {b.collection for b in st.buckets if b.collection is not None}
+    for c in list(obj.users_collection):
+        if c != target and (target is not None or c in bucket_colls):
+            c.objects.unlink(obj)
+    if target is not None:
+        if target.objects.get(obj.name) != obj:
+            target.objects.link(obj)
+        return
+    if not obj.users_collection:
+        for c in (home or ()):
+            if c is not None and c not in bucket_colls and c.objects.get(obj.name) != obj:
+                try:
+                    c.objects.link(obj)
+                except RuntimeError:
+                    pass
+        if not obj.users_collection:
+            scene.collection.objects.link(obj)
 
 
 def duplicate_parts(scene, src, dst, view_layer):

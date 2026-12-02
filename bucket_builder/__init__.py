@@ -23,7 +23,7 @@ if "bpy" in locals():
 
 import bpy
 
-from . import arrange, buckets, export, icons, monitor, ops, overlay, packing, props, repair, ui  # noqa: F401  (export, repair: in tests)
+from . import arrange, buckets, compare, export, icons, monitor, ops, overlay, packing, props, repair, ui  # noqa: F401  (export, repair: in tests)
 
 
 def _seed_later():
@@ -42,6 +42,7 @@ def register():
     icons.register()
     ops.register()
     packing.register()
+    compare.register()
     arrange.register()
     ui.register()
     overlay.register()
@@ -59,6 +60,7 @@ def unregister():
     overlay.unregister()
     ui.unregister()
     arrange.unregister()
+    compare.unregister()
     packing.unregister()
     ops.unregister()
     icons.unregister()

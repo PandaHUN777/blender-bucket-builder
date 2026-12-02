@@ -809,12 +809,27 @@ def _draw_buckets(mon, st, shaders, viewport, ui, col_v, bias):
         return
     from gpu_extras.batch import batch_for_shader
     k = 1.0 / mon.mm_per_unit
-    segs = [_box_edges(lo * k, hi * k) for lo, hi in
-            (buckets.box_mm(st, i) for i in range(len(st.buckets)) if i != st.bucket_live)]
-    if not segs:
-        return
-    batch = batch_for_shader(shaders['line'], 'LINES', {"pos": np.concatenate(segs).reshape(-1, 3)})
-    _draw_lines(shaders, batch, (col_v[0], col_v[1], col_v[2], 0.22), 1.0 * ui, viewport, xray=False, bias=bias)
+    # buckets packed together share a color (one job's overflow, one layout of Compare Layouts),
+    # drawn a little stronger than plain ones
+    by = {}
+    for i, b in enumerate(st.buckets):
+        if i == st.bucket_live:
+            continue
+        lo, hi = buckets.box_mm(st, i)
+        by.setdefault(buckets.color_of(b), []).append(_box_edges(lo * k, hi * k))
+    for color, segs in by.items():
+        batch = batch_for_shader(shaders['line'], 'LINES', {"pos": np.concatenate(segs).reshape(-1, 3)})
+        c, a, w = (col_v, 0.22, 1.0) if color is None else (color, 0.6, 1.4)
+        _draw_lines(shaders, batch, (c[0], c[1], c[2], a), w * ui, viewport, xray=False, bias=bias)
+
+
+def _bucket_color(st, col_v):
+    """The active bucket's outline color: its group's, if it was packed with other buckets."""
+    from . import buckets
+    if not buckets.several(st):
+        return col_v
+    c = buckets.color_of(st.buckets[min(st.bucket_live, len(st.buckets) - 1)])
+    return col_v if c is None else c[:3] + (col_v[3] if len(col_v) > 3 else 1.0,)
 
 
 def _draw_bucket_names(mon, st, persp_matrix, width, height, ui):
@@ -835,7 +850,19 @@ def _draw_bucket_names(mon, st, persp_matrix, width, height, ui):
             continue
         live = i == st.bucket_live
         name = b.name if live or not buckets.is_hidden(b) else b.name + " (hidden)"
-        _text(x + 4 * ui, y + 6 * ui, name, 13 * ui, (1.0, 1.0, 1.0, 0.95) if live else (0.75, 0.75, 0.75, 0.6))
+        color = buckets.color_of(b)
+        if color is None:
+            _text(x + 4 * ui, y + 6 * ui, name, 13 * ui, (1.0, 1.0, 1.0, 0.95) if live else (0.75, 0.75, 0.75, 0.6))
+        else:
+            # the bucket's group color; a layout of Compare Layouts is named above its buckets
+            _text(x + 4 * ui, y + 6 * ui, name, 13 * ui, color[:3] + (1.0 if live else 0.85,))
+            if b.alt:
+                from .pack import multi
+                try:
+                    alt = multi.describe(b.alt)[0]
+                except KeyError:
+                    alt = b.alt
+                _text(x + 4 * ui, y + 24 * ui, alt, 16 * ui, color[:3] + (1.0,))
 
 
 def _dense_cache(mon, st):
@@ -895,6 +922,7 @@ def draw_scene(mon, st, p, persp_matrix, window_matrix, view_distance, viewport,
         if props.volume_shown(st):
             # a part staged wholly outside tints the whole bucket, between its blue and the error purple:
             # subtle, but clearly not a good build (the owner, 2026-11-19)
+            col_v = _bucket_color(st, col_v)          # (a bucket packed with others: their shared color)
             if mon.view().staged:
                 col_v = tuple(0.5 * (a + b) for a, b in zip(col_v, col_o))
             # (always pulled a hair toward the viewer: over the snap wireframe, and over the floor grid and
@@ -1286,6 +1314,9 @@ def summary(status, local=None):
                         rows.append(("the others inside the build volume", ''))
                     else:
                         rows.append(("all inside the build volume" if pairs else parts + ", all inside", ''))
+    if status.get('split') and rows:
+        # right after a pack that went on into new buckets, until anything changes (the owner, 2026-12-01)
+        rows.insert(1, (f"Packed into {status['split']} buckets", ''))
     if local is not None:
         rows.append((f"Local view: {local[0]} of {_count(local[1], 'part')} shown", 'view'))
     with_hidden = status.get('hidden_problems', 0)
@@ -1495,15 +1526,18 @@ def _packer_badge():
 
 def _with_packer(status):
     """The status with what the last pack could not fit (packing.didnt_fit), for ``summary``."""
-    if not status or not status.get('staged'):
+    if not status:
         return status
     try:
         from . import packing
-        n = packing.didnt_fit(bpy.context.scene)
+        split = packing.split_into(bpy.context.scene)
+        n = packing.didnt_fit(bpy.context.scene) if status.get('staged') else 0
     except Exception:                    # noqa: BLE001
-        n = 0
+        n = split = 0
     if n:
         status = dict(status, didnt_fit=n)
+    if split:
+        status = dict(status, split=split)
     return status
 
 

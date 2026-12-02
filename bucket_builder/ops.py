@@ -499,13 +499,32 @@ class BUCKETBUILDER_OT_count_all_problems(Operator):
         return {'FINISHED'}
 
 
+MONITOR_SWITCHES = ('detect_collisions', 'monitor_volume', 'report_density')
+
+
+def monitor_state(st):
+    """'ON' (all three switches on), 'MIXED' (some) or 'OFF' (none): Detect Collisions, Monitor Build
+    Volume, Evaluate Density."""
+    on = [bool(getattr(st, k)) for k in MONITOR_SWITCHES]
+    return 'ON' if all(on) else ('MIXED' if any(on) else 'OFF')
+
+
 class BUCKETBUILDER_OT_status(Operator):
-    """Bucket Builder watches the build while you arrange it. What it checks is switched on below: collisions, the build volume, or both"""
+    """Switch Detect Collisions, Monitor Build Volume and Evaluate Density on or off together. Lit while any of them is on: a click then switches all three off"""
     bl_idname = "bucketbuilder.status"
-    bl_label = "Bucket Monitoring"        # (true whatever is switched on: the box below says what)
+    bl_label = "Bucket Monitoring"
+    bl_options = {'UNDO'}
 
     def execute(self, context):
-        return {'CANCELLED'}              # (a sign, not a switch)
+        st = props.settings(context.scene)
+        if st is None:
+            return {'CANCELLED'}
+        # as Select All's Toggle: anything on -> all off, all off -> all on (the owner, 2026-12-01)
+        value = monitor_state(st) == 'OFF'
+        for k in MONITOR_SWITCHES:
+            if getattr(st, k) != value:
+                setattr(st, k, value)
+        return {'FINISHED'}
 
 
 def export_warnings(scene):

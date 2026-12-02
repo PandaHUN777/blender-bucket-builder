@@ -33,6 +33,7 @@ Cursor and Gemini CLI read it directly.
     python3 tests/test_pack_spread.py   # Spread, about 2 minutes
     python3 tests/test_pack_boxes.py    # the box stage: boxes on a grid, rows of round parts
     python3 tests/test_pack_minbox.py   # the smallest box: compiled = NumPy, the bound skips nothing better
+    python3 tests/test_pack_multi.py    # several buckets per job (overflow), the Compare Layouts presets, about a minute
     python3.11 -m compileall -q bucket_builder   # still valid for Blender 4.2's Python
 
     # in Blender: install the add-on into the profile BLENDER_USER_RESOURCES points to,
@@ -45,9 +46,10 @@ Cursor and Gemini CLI read it directly.
     blender --background --python tests/blender_pack_test.py     # the Pack operator
     blender --background --python tests/blender_export_test.py   # Export Print File, round trip
     blender --background --python tests/blender_buckets_test.py  # several buckets: make, switch, export, delete
+    blender --background --python tests/blender_overflow_test.py # Overflow Into New Buckets, Compare Layouts, Keep
     blender --background --python tests/blender_gpu_test.py -- out   # overlay, off screen
     blender --background --python tests/blender_draw_order_test.py   # draw order shared with Crosscut (#28)
-    SDL_VIDEO_FORCE_EGL=1 bash tests/gui_on_xvfb.sh blender out [blender_gui_test.py|blender_gui_undo.py|blender_gui_stress.py|blender_gui_badge.py]
+    SDL_VIDEO_FORCE_EGL=1 bash tests/gui_on_xvfb.sh blender out [blender_gui_test.py|blender_gui_undo.py|blender_gui_stress.py|blender_gui_badge.py|blender_gui_compare.py]
     blender --background --python tests/blender_upgrade_test.py -- old.zip new.zip   # empty profile
 
     # timings and comparisons
@@ -80,6 +82,7 @@ cannot be downloaded.
       arrange.py             Arrange tools (independent of the checker)
       report.py              Build Report
       buckets.py             several buckets in one file (collections side by side)
+      compare.py             Compare Layouts: alternatives packed side by side, Keep This Layout
     tests/                   engine tests, Blender tests, window tests, benchmarks
     benchmarks/private/      local-only; never committed (guarded by a test)
     docs/                    AUTOPACK.md (packer spec), PRINT_QUALITY.md (packing rules, sourced),
@@ -669,6 +672,21 @@ identical frames: `bb_extremes`, `bb_hull` in `pack/native` (library version 3; 
 (pick, eyes), `blender_gui_report.py` (arrows), `blender_gui_badge.py` (all fit, Esc;
 `BB_BADGE_FIT_ONLY=1`). Not measured: the laptop timing of the smallest box, viewport speed with hidden
 buckets on a real GPU.
+
+**2026-12-01 (unreleased on main).** Bucket Monitoring is the master switch of the three checks
+(`ops.monitor_state`, `MONITOR_SWITCHES`; lit when any is on, "2 of 3" when mixed). Overflow Into New
+Buckets (`Settings.pack_overflow`, on): `pack/multi.Overflow` packs left-out copies into fresh buckets,
+`Placement.bucket`, worker column 5 and `overflow=` / `workers=` / `summary=` in `write_job`; the add-on
+makes buckets on demand (`packing._bucket`, `_place`, `buckets.new_bucket(row_y=)`, `buckets.assign`),
+`BucketBuilderBucket.group` = one outline color (`buckets.PALETTE`, `overlay._bucket_color`), the badge's
+"Packed into N buckets" (`packing.SPLIT`, `split_into`). A Buckets section in Autopacking. Compare Layouts
+prototype (#59, `compare.py`, `multi.ALTERNATIVES` / `alternative_settings` / `summary`,
+`Settings.alternatives`, `compare_*` ticks): a worker per alternative, rows of buckets (+Y), linked copies
+marked `bucket_builder_original`, `compare.keep`. Tests: `tests/test_pack_multi.py`,
+`tests/blender_overflow_test.py`, window `tests/blender_gui_compare.py` (screenshots, also in
+`docs/images/compare/`); the UI test counts the bucket list twice now. `python3.11` is not installed on the
+workstation: compile-check with Blender's Python 3.13 instead (`~/apps/blender/current/5.2/python/bin/python3.13 -m compileall -q bucket_builder`); 3.11 syntax not verified.
+Not tried: undo of a Compare run in a window, a real click on Keep, three rows on the laptop.
 
 **Next (2026-11-11, the owner's notes):** issues #28 - #40: overlay
 drawing order, inside-out and non-manifold checks, hidden parts by

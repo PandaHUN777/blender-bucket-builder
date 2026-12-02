@@ -88,11 +88,15 @@ class BUCKETBUILDER_PT_main(_Base, Panel):
         from . import buckets
         buckets.draw_list(layout, context)      # (several buckets: which one is checked)
 
-        # a sign, not a switch: the switches are in the two panels below.  It
-        # is lit while something is being checked.
+        # the master switch of the three checks below (the owner, 2026-12-01): lit while any is on, as
+        # Select All's toggle (a click then switches all off); "2 of 3" says when only some are
+        st_ = props.settings(scene)
+        state = ops.monitor_state(st_)
+        n_on = sum(bool(getattr(st_, k)) for k in ops.MONITOR_SWITCHES)
         row = layout.row()
         row.scale_y = 1.6
-        row.operator("bucketbuilder.status", depress=props.active(props.settings(scene)))
+        row.operator("bucketbuilder.status", depress=state != 'OFF',
+                     text="Bucket Monitoring" if state != 'MIXED' else "Bucket Monitoring (%d of 3)" % n_on)
 
         status = mon.status() if mon is not None else None
         local = overlay.local_count(context, mon) if mon is not None else None
@@ -543,8 +547,12 @@ class BUCKETBUILDER_PT_pack(_Base, Panel):
     def draw(self, context):
         layout = self.layout
         st = props.settings(context.scene)
-        from . import buckets
-        buckets.draw_active(layout, st)         # (several buckets: the one that is packed)
+        from . import buckets, compare
+        # the buckets of the file, here too (the owner, 2026-12-01: he had not found them in the other tab)
+        header, body = layout.panel("bucketbuilder_pack_buckets", default_closed=not buckets.several(st))
+        header.label(text="Buckets: %s" % (buckets.active_name(st) if buckets.several(st) else "1"))
+        if body is not None:
+            buckets.draw_list(body, context)
         sel = [o for o in context.selected_objects if o.type == 'MESH']
         job = packing.JOB
         if job['running']:
@@ -590,6 +598,8 @@ class BUCKETBUILDER_PT_pack(_Base, Panel):
                 row.prop(st, "pack_jiggle_minor", toggle=True)
                 row.prop(st, "pack_jiggle_major", toggle=True)
                 row.prop(st, "pack_jiggle_reseat", toggle=True)
+        if not job['running']:
+            compare.draw(layout, st)          # Compare Layouts: alternatives side by side
         layout.template_list("BUCKETBUILDER_UL_pack_parts", "", bpy.data, "meshes", context.window_manager,
                              "bucket_builder_pack_part", rows=3, maxrows=6)
         col = _split(layout)
@@ -621,6 +631,7 @@ class BUCKETBUILDER_PT_pack(_Base, Panel):
             col.prop(st, "pack_wall_gap")
         col.prop(st, "pack_max_density")
         layout.prop(st, "pack_leave_room")
+        layout.prop(st, "pack_overflow")
         header, body = layout.panel("bucketbuilder_pack_advanced", default_closed=True)
         header.label(text="Advanced")
         if body is not None:

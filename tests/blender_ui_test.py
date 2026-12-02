@@ -258,7 +258,20 @@ def main():
     except RuntimeError:
         r = {'CANCELLED'}
     assert r == {'CANCELLED'}, 'without the 3MF add-on Export must do nothing'
-    assert bpy.ops.bucketbuilder.status() == {'CANCELLED'}
+    # Bucket Monitoring switches the three checks together (the owner, 2026-12-01): anything on -> all
+    # off, all off -> all on; each switch still works on its own
+    _st = bpy.context.scene.bucket_builder
+    _keep = [getattr(_st, k) for k in ('detect_collisions', 'monitor_volume', 'report_density')]
+    for k, v in zip(('detect_collisions', 'monitor_volume', 'report_density'), (False, False, False)):
+        setattr(_st, k, v)
+    assert bpy.ops.bucketbuilder.status() == {'FINISHED'}
+    assert _st.detect_collisions and _st.monitor_volume and _st.report_density, 'all three on'
+    _st.monitor_volume = False
+    assert ops.monitor_state(_st) == 'MIXED' and _st.detect_collisions, 'one switched off on its own'
+    bpy.ops.bucketbuilder.status()
+    assert not (_st.detect_collisions or _st.monitor_volume or _st.report_density), 'mixed -> all off'
+    for k, v in zip(('detect_collisions', 'monitor_volume', 'report_density'), _keep):
+        setattr(_st, k, v)
     # the sign at the top says nothing that is untrue while both switches are off
     texts = [t for k, t in LOG[n0:] if k == 'operator_text']
     assert 'Bucket Monitoring' in texts and not any('Monitoring On' in t for t in texts), texts[:4]
@@ -526,7 +539,9 @@ def main():
     n0 = len(LOG)
     draw_all(bpy.context, 'three buckets')
     rows = [t for k, t in LOG[n0:] if k == 'row:BUCKETBUILDER_UL_buckets']
-    assert len(rows) == 3, rows
+    assert len(rows) == 6, rows          # (the list in the Bucket Builder panel and in Autopacking's Buckets)
+    assert ('operator', 'bucketbuilder.compare_layouts') in LOG, 'Compare Layouts is missing'
+    assert ('prop', 'pack_overflow') in LOG, 'Overflow Into New Buckets is missing'
     print('  bucket list rows:', rows)
     print('  panel location: Scene Properties, one tab, two tabs')
     print('UI TEST OK')

@@ -280,6 +280,35 @@ class BucketBuilderBucket(PropertyGroup):
                                    "always shown: it is the one that is checked, packed and exported",
                        get=_bucket_hide_get, set=_bucket_hide_set)
     hide_first: BoolProperty(options={'HIDDEN'})    # the first bucket has no collection: its own state
+    # buckets packed together (one job's overflow, or one alternative of Compare Layouts) share a group:
+    # one outline color (buckets.color_of); 0: none
+    group: IntProperty(options={'HIDDEN'})
+    # the alternative of Compare Layouts this bucket shows ('QUALITY', ...; '': a real bucket)
+    alt: StringProperty(options={'HIDDEN'})
+
+
+def _alt_color(self):
+    from . import buckets
+    return buckets.group_color(self.group)[:3]
+
+
+class BucketBuilderAlternative(PropertyGroup):
+    """One layout of Compare Layouts: what it was packed for and how it came out"""
+    key: StringProperty()
+    name: StringProperty()
+    group: IntProperty()
+    color: FloatVectorProperty(name="Color", subtype='COLOR_GAMMA', size=3, get=_alt_color,
+                               description="The outline color of this layout's buckets")
+    done: BoolProperty()
+    buckets: IntProperty()
+    placed: IntProperty()
+    total: IntProperty()
+    height: FloatProperty()
+    density: FloatProperty()
+    walls: IntProperty()
+    pairs: IntProperty()
+    up: IntProperty()
+    seconds: FloatProperty()
 
 
 class BucketBuilderSettings(PropertyGroup):
@@ -418,6 +447,22 @@ class BucketBuilderSettings(PropertyGroup):
                     "Off: at the end the parts are spread out to take all the room they have, from "
                     "each other and from the walls, without raising the build",
         default=False)
+    pack_overflow: BoolProperty(
+        name="Overflow Into New Buckets",
+        description="Pack From Scratch: parts that don't fit go into a new bucket with the same printer, "
+                    "beside this one, and so on until every part is in. Off: they wait beside the bucket",
+        default=True)
+    compare_quality: BoolProperty(
+        name="Print Quality First",
+        description="A layout that keeps flat faces off the walls and apart and holds the density low, "
+                    "in more buckets if needed", default=True)
+    compare_fewest: BoolProperty(
+        name="Fewest Buckets",
+        description="A layout that fits as many parts in a bucket as it can, at the cost of print quality",
+        default=True)
+    compare_current: BoolProperty(
+        name="Current Settings",
+        description="A layout with the settings of this panel", default=False)
     pack_relax: BoolProperty(
         name="Relax",
         description="After fixing, spend spare room raising the gaps between parts toward the Aim "
@@ -572,6 +617,8 @@ class BucketBuilderSettings(PropertyGroup):
     bucket_index: IntProperty(name="Bucket", description="The bucket that is checked, packed and exported",
                               default=0, min=0, update=_bucket_picked)
     bucket_live: IntProperty(default=0, options={'HIDDEN'})     # whose printer and volume the scene's settings are
+    # Compare Layouts (compare.py): the layouts on show, until one is kept
+    alternatives: CollectionProperty(type=BucketBuilderAlternative)
 
 
 def _tab(source, name, description):
@@ -826,7 +873,8 @@ def current_printer_name(st):
     return st.printer or "Custom"
 
 
-CLASSES = (BucketBuilderProfile, BucketBuilderIgnoredProblem, BucketBuilderBucket, BucketBuilderSettings,
+CLASSES = (BucketBuilderProfile, BucketBuilderIgnoredProblem, BucketBuilderBucket, BucketBuilderAlternative,
+           BucketBuilderSettings,
            BucketBuilderRow, BucketBuilderPreferences)
 
 

@@ -354,6 +354,79 @@ a grid. The synthetic suite (`tools/bench_suite.py --time 15`) gave the same res
 Not done: mixed kinds still use only the box extreme-point heuristic, and rows of different parts are
 not tried.
 
+**Bucket Monitoring is the master switch of the three checks (2026-12-01)**
+
+The owner asked that the big button at the top of the Bucket Monitor tab turn Detect Collisions, Monitor
+Build Volume and Evaluate Density on and off together (it was a sign that only lit up). It now works as
+Blender's Select All toggle: lit while any check is on, a click then turns all three off; with all off, a
+click turns all three on. A mixed state reads "Bucket Monitoring (2 of 3)" (Claude's choice: Blender has
+no tri-state for operator buttons, and lighting it only when all are on would make the click that turns
+things off look like it turns them on). The three switches still work on their own. One undo step.
+
+**Overflow into new buckets (2026-12-01)**
+
+The owner's new default: parts that don't fit the first bucket go into a second, unless the option is
+off. Built in the engine, not the add-on: `pack/multi.Overflow` drives one `Job` per bucket, each round
+packing the copies the last one left out (`leftovers`, which keeps the numbering of the parts given) into
+a fresh, empty bucket of the same volume, until all are in, a fresh bucket takes none (a part larger than
+the printer: no empty bucket is made), the run is stopped, or `MAX_BUCKETS` (12). Placements carry
+`Placement.bucket`; the worker writes it as a fifth column and spreads each bucket on its own (locked parts
+only in the first). The add-on (`packing._bucket`, `_place`) makes each new bucket when its first part
+arrives (`buckets.new_bucket` with the packed bucket's printer, to the right of the others), moves the part
+into it (`buckets.assign`, as Move to Collection: out of the other buckets' collections), and gives the
+buckets of one run one group (`BucketBuilderBucket.group`), drawn in one outline color
+(`buckets.PALETTE`, away from the problem colors). Only Pack From Scratch overflows (Claude's choice: Keep
+Trying is the request to fit the waiting parts into this bucket). The packed bucket stays active. The
+badge's second line says "Packed into N buckets" until a packed part moves (`packing.SPLIT`, as `LEFT`).
+Each round gets the full time set (assumed). Not done: parts left out after a stop wait beside the first
+bucket, where a later bucket may stand.
+
+To make the buckets easier to find (the owner asked how to reach them), Autopacking has a Buckets
+section with the same list, open once there are two; overflow itself makes buckets appear where people
+pack.
+
+**Compare Layouts (prototype, 2026-12-01, #59)**
+
+The owner's colleague's idea, relayed by the owner: offer alternative packs, e.g. one that puts print
+quality first and needs two buckets and one that squeezes everything into one at the cost of flat faces by
+the walls, side by side, packing live. As built:
+
+* **What an alternative is:** a preset of the packer's goals on top of the panel's settings
+  (`pack/multi.ALTERNATIVES`, `alternative_settings`): *Print Quality First* (dial 100 %: flat faces off the
+  walls, apart and not facing up; density held to 8 %), *Fewest Buckets* (dial 0 %, density up to 20 %, no
+  final spread), *Current Settings*. Gaps and the printer stay the user's. All run with overflow on, so the
+  buckets a goal needs is part of its answer. Why the density limit and not the flat-face weights alone:
+  the flat-face rules are soft and never cost a part, so on their own they never split a job; a lower limit
+  does, honestly (more room per part). The 8 % and 20 % are assumptions for the owner to set.
+* **How they run:** each alternative is a worker process of its own (`pack/worker.py`, `overflow=12`,
+  `summary=True`), started together; the packer's own processes are split between them
+  (`workers = (cores - 2) // alternatives`, at least one each), so a thin laptop runs two or three single-
+  process jobs and the workstation gives each several. Without a window (scripts, tests) they run one after
+  the other in Blender (`execute`).
+* **How they are shown:** a row of buckets per alternative, one row behind the other (+Y, the bucket's
+  depth plus the usual gap apart). The first row is the active bucket with the parts themselves; the others
+  hold linked duplicates (sharing meshes; locked parts copied too), each marked with its part
+  (`bucket_builder_original`, an ID property). Rows grow buckets to the right as they overflow. Each row has
+  one color (its group) and its name above its buckets; parts not placed wait in front of their row. The
+  panel shows a bar per row while running, then a row per layout: a color swatch, buckets, the tallest
+  bucket's height, mean density, and flat faces by a wall (PQ-06, as the Problems list counts them), facing
+  pairs (PQ-05) and facing up (PQ-07), from `multi.summary` in the worker.
+* **Keeping one:** Keep moves each part to where its copy is in the chosen row, into the first row's bucket
+  of the same number (made, or deleted when left empty, to match), then deletes the other rows with their
+  copies (`compare.keep`). The parts keep their names and data. Keeping the first row just deletes the copies.
+* **Considered and not taken:** copies in every row including the first, keeping the chosen copies and
+  deleting the parts (simpler, but the kept parts would be new objects with new names, losing whatever
+  points at the originals); all buckets in one long line instead of rows (rows read as "one layout per
+  line" and keep each layout's buckets together); separate scenes per alternative (one on screen at a time,
+  and scenes were already rejected for buckets); the badge for the comparison (it speaks for the active
+  bucket's check; the panel table holds the numbers instead).
+* **Screenshots:** `docs/images/compare/` (synthetic plates and blocks: Print Quality First 2 buckets at
+  8 %, 5 faces by a wall, 3 pairs close; Fewest Buckets 1 bucket at 20 %, 10 by a wall, 24 pairs close).
+* **Open:** the preset numbers; whether Fewest Buckets should raise the density limit or only drop the
+  flat-face rules; more goals or user presets; showing each layout's PQ notes in the viewport; comparing the
+  current layout as a row; undo of a modal run in a window (not tried); during the run, the first row's
+  waiting parts can sit in another row's volume. Tracked in #59.
+
 **Packer progress is a stage the job names, written while a long step runs (2026-11-30)**
 
 The worker used to report only between the job's steps, so the first long step (smallest boxes,
@@ -467,4 +540,7 @@ sees the stop file, and a kill takes the process group (POSIX) or tree (`taskkil
 | Disk cache of sorted meshes, fast / accurate switch, per-collection ignore | Offered; no decision |
 | The packer's weights, gaps and density limit | First guesses; to be corrected in case studies on real buckets |
 | Several buckets in one file: collections side by side | Built 2026-11-30 (the owner chose the recommendation) |
+| Overflow into new buckets: each round gets the full time set; only Pack From Scratch overflows | Assumed 2026-12-01 (Claude) |
+| Compare Layouts presets: Print Quality First at 8 %, Fewest Buckets at 20 % | Assumed 2026-12-01 (Claude), for the owner to set (#59) |
+| Bucket Monitoring mixed state shown as "(2 of 3)", lit when any check is on | Claude's choice 2026-12-01 |
 | What was asked and what was assumed, item by item | `docs/TALLY.md` |

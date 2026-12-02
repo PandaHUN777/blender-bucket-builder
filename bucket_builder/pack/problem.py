@@ -135,6 +135,7 @@ class Placement:
     matrix: np.ndarray
     orientation: int = 0
     cell: tuple = None                # fine cell offset in the packer's grid (None: not from it)
+    bucket: int = 0                   # which bucket of a job packed into several (pack.multi)
 
 
 @dataclass
