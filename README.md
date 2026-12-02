@@ -64,7 +64,9 @@ covers setup, tests, layout and conventions, for people and AI assistants alike.
 [docs/DECISIONS.md](docs/DECISIONS.md) records why things are built this way, and bugs and plans are
 in [Issues](https://github.com/calvin-young/blender-bucket-builder/issues). Background reading:
 [PRINT_QUALITY.md](docs/PRINT_QUALITY.md) (how packing affects the parts, with sources),
-[AUTOPACK.md](docs/AUTOPACK.md) (the packer's spec) and [DIFFERENTIATORS.md](docs/DIFFERENTIATORS.md).
+[AUTOPACK.md](docs/AUTOPACK.md) (the packer's spec),
+[PACKING_GUIDELINES.md](docs/PACKING_GUIDELINES.md) (every rule the packer follows, and why),
+[PACKER_UX.md](docs/PACKER_UX.md) (how to choose between quality and fewer buckets; a proposal) and [DIFFERENTIATORS.md](docs/DIFFERENTIATORS.md).
 
 ## License
 
