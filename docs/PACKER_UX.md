@@ -5,8 +5,8 @@ between print quality and efficiency?** A dense build trades the two against eac
 large flat faces off the walls and apart, and the density moderate, can cost a bucket; squeezing a
 job into fewer buckets costs part quality.
 
-**Status: a proposal, awaiting the owner's decision.** Nothing in the "Recommendation" section is
-decided. What exists today is marked *built*; everything else is *planned* or only an option.
+**Status: the recommendation below was accepted by the owner on 2026-12-02** (not built yet). The
+thresholds for a "meaningful" trade-off are still assumptions. What exists today is marked *built*; everything else is *planned* or only an option.
 
 Related: [PACKING_GUIDELINES.md](PACKING_GUIDELINES.md) (the rules the packer follows),
 [PRINT_QUALITY.md](PRINT_QUALITY.md) (why, with sources; PK-04 "Offer choices" is this question),
@@ -175,7 +175,7 @@ Two cautions:
   other. Weighting by area is possible later; counts are what the Problems list shows today, so the
   numbers match what the user sees.
 
-## Recommendation (the orchestrator's proposal, awaiting the owner)
+## Recommendation (accepted by the owner, 2026-12-02; planned)
 
 1. **Default: (c).** Pack From Scratch packs at the balanced setting and stays quiet unless the rule
    above finds a real trade-off.
