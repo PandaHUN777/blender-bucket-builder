@@ -590,8 +590,11 @@ parent's event the same way (every 20 ms at most, an Event costs a lock); a canc
 its pool (the interpreter's exit would wait for every task); the worker polls the stop file 20 times a
 second; a stopped stacks layout isn't given orientation numbers it never needed (a second for 50 free
 parts). The stacks stage's minutes came mostly from the engine painting collision regions inside the
-packer's own worlds (compaction, referee, Jiggle): they now set `World.paint = False`. Timing of the
-synthetic suite before and after is in the commit message of the Unreleased notes' build.
+packer's own worlds (compaction, referee, Jiggle): they now set `World.paint = False`. The synthetic
+suite (`tools/bench_suite.py --time 20`, one worker, same machine and session) gives the same layout on
+all 13 buckets before and after; first-layout times are within noise (10 buckets with one: 83 s before,
+79 s after; workshop and huge-and-tiny rerun twice each, within a few seconds either way), and the whole
+suite took 267 s instead of 559 s (pringles 271 -> 47 s, varied-chips 89 -> 17 s, from the painting).
 
 **Flat-face thresholds from Calvin (2026-12-02)**
 One large-face size for every rule, 2500 mm² (`MIN_AREA_MM2`; the wall rule's 1000 mm² went). PQ-05

@@ -172,7 +172,7 @@ def test_job_small():
 def test_keycaps():
     print('keycaps stand up')
     desc, parts, kw = S.buckets()['keycaps']
-    s = Settings(time_budget=None, **kw)
+    s = Settings(time_budget=None, max_density=0.12, **kw)   # (the limit this test was made with; the default is 10 % since 2026-12-02)
     g0 = greedy.solve(parts, s)
     jb, res = _job(parts, s, max_iterations=0)
     check(len(res.placements) == 81, 'all 81 placed')
