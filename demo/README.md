@@ -6,7 +6,7 @@ add-on, played by a script, then edited into a 1920x1080 MP4 with a title card a
 | Reel | Length | What it shows |
 | --- | --- | --- |
 | `check/` | about 64 s | Build volume, collisions, clearance and wall gap live while parts move, the problem list, ignoring a problem, the Build Report |
-| `pack/` | about 2 min 15 s | Parts packed by the real packer (the fill replayed), the result checked, the density limit compared, then the chips below and wedges, in one continuous shot |
+| `pack/` | about 2 min 26 s | The real packer live (sped up), a build-check list, voxels and the FFT search, the density limit with dense layers and a Crosscut section, then chips and wedges nesting, all in Solid shading |
 | `chips/` | about 1 min | A can of 100 different chips: packed by hand, dumped out, a simulated poor packer, then the real packer's stacks. Material Preview, not solid shading |
 
 ```
