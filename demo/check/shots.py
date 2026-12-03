@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Bucket Builder reel 1: the live build check (volume, collisions, clearance,
-wall gap, the problem list, the Build Report), played live in Blender.
+wall gap, the problem list, layer density), played live in Blender.
 
     demo/check/make.sh capture [segment ...]
 """
@@ -99,7 +99,7 @@ def setup_scene():
     C.only_panels(importlib.import_module(BB + ".ui"),
                   ["BUCKETBUILDER_PT_main", "BUCKETBUILDER_PT_problems", "BUCKETBUILDER_PT_collisions",
                    "BUCKETBUILDER_PT_volume", "BUCKETBUILDER_PT_report"], "BUCKETBUILDER_PT")
-    C.sidebar_first("Bucket")
+    C.sidebar_first("Bucket Monitor")
     sc = bpy.context.scene
     C.set_units_mm(sc)
     for ob in list(bpy.data.objects):
@@ -135,7 +135,9 @@ POSE_A = orbit((10, 0, 0), 560, 54, 22)           # the whole build, sidebar on 
 POSE_OUT = orbit((120, -60, 10), 330, 58, 30)     # the pulley going through the +X wall
 POSE_COL = orbit((-140, 22, 5), 215, 50, 8)       # bolt into gear
 POSE_WAL = orbit((160, 0, 5), 170, 50, 40)        # knob close to the wall
-POSE_REP = orbit((10, 0, 0), 600, 56, 22)
+POSE_COL_IN = orbit((-146, 12, 6), 85, 38, 14)  # the collision up close
+POSE_DEN = orbit((-150, 50, 50), 600, 36, 18)   # the build lower right, clear of the popup
+POPUP_AT = (420, 150)                            # the mouse when the popup opens (from the top left)
 
 
 def ob(name):
@@ -182,8 +184,22 @@ def settle():
 
 
 def seg_intro():
+    """Packing by hand: one gear glides into its place."""
     POSE_A.apply()
-    yield
+    g = ob("gear-02")
+    home = g.location.copy()
+    g.location = home + Vector((-10, -150, 45))
+    yield from hold(frames(0.4))
+    yield from slide(g, home, frames(2.2), ease=smoother)
+    yield from hold(frames(0.3))
+
+
+def seg_old():
+    yield from hold(frames(2.6))
+
+
+def seg_new():
+    yield from camera(orbit((10, 0, 0), 520, 50, 30), frames(2.6))
 
 
 def seg_volume():
@@ -197,7 +213,7 @@ def seg_outside():
     p = ob("pulley-01")
     home = p.location.copy()
     S["pulley_home"] = home
-    yield from slide(p, home + Vector((78, 0, 0)), frames(2.4), pose=POSE_OUT)
+    yield from slide(p, home + Vector((45, 0, 0)), frames(2.4), pose=POSE_OUT)   # partly out (wholly out is staged)
     yield from hold(frames(1.6))
     yield from slide(p, home, frames(1.5))
     yield from hold(frames(0.9))
@@ -211,12 +227,18 @@ def seg_collisions_on():
 
 
 def seg_collision():
+    # the clearance on, so the painted surface shows both: red inside the other part, orange within 3 mm
+    st().use_clearance = True
     b = ob("bolt-01")
     S["bolt_home"] = b.location.copy()
     to = b.location + Vector((-6, -44, 0))
     yield from camera(POSE_COL, frames(1.3))
     yield from slide(b, to, frames(3.2), ease=smooth)
-    yield from hold(frames(2.0))
+    yield from hold(frames(0.6))
+    # in close: the intersecting surfaces
+    yield from camera(POSE_COL_IN, frames(1.6))
+    yield from hold(frames(2.2))
+    yield from camera(POSE_COL, frames(1.0))
 
 
 def seg_hero():
@@ -289,16 +311,6 @@ def seg_problems():
         pose = _goto_problem(1)
         yield from camera(pose, frames(1.1))
         yield from hold(frames(1.3))
-    # the magnifier on the collision: its parts on their own
-    col = next((p for p in problems() if p["kind"] == "COLLIDE"), None)
-    if col is not None:
-        with C.override():
-            bpy.ops.bucketbuilder.isolate_problem(**_row(col))
-        yield from camera(orbit(POSE_COL.target, 190, 52, 20), frames(0.8))
-        yield from hold(frames(1.6))
-        with C.override():
-            bpy.ops.bucketbuilder.isolate_problem(**_row(col))
-        yield from hold(frames(0.4))
 
 
 def seg_ignore():
@@ -332,17 +344,57 @@ def seg_fix():
     yield from hold(frames(2.2))
 
 
-def seg_report():
+def _event(type, value='NOTHING', x=None, y=None):
+    """A simulated event (Blender runs with --enable-event-simulate): the mouse, in window pixels
+    from the bottom left, is where a popup opens; Esc closes it."""
+    w = C.win()
+    kw = {} if x is None else {"x": int(x), "y": int(y)}
+    w.event_simulate(type=type, value=value, **kw)
+
+
+def seg_density():
+    """Too dense at the bottom: one gear turned over, and the layers even out."""
     C.only_panels(importlib.import_module(BB + ".ui"),
                   ["BUCKETBUILDER_PT_main", "BUCKETBUILDER_PT_report"], "BUCKETBUILDER_PT")
     st().report_density = True
+    st().show_pq = False                     # (its flat-face tint would color the gear we turn)
     yield from settle()
     yield 1.0
-    yield from camera(POSE_REP, frames(4.5))
+    yield from camera(POSE_DEN, frames(1.4))
+    w = C.win()
+    _event('MOUSEMOVE', x=POPUP_AT[0], y=w.height - POPUP_AT[1])
+    yield 0.3
+    with C.override():
+        bpy.ops.bucketbuilder.density_view('INVOKE_DEFAULT')
+    yield 0.3
+    yield from hold(frames(2.6))
+    # turn the big gear over (180 degrees about Y), lifted clear of the floor while it turns
+    g = ob("gear-01")
+    S["gear_home"] = g.location.copy()
+    a = g.location.copy()
+    lo, hi = world_box(g)
+    h = hi[2] - lo[2]
+    n = frames(2.2)
+    for i in range(n):
+        t = smoother((i + 1) / n)
+        g.rotation_euler[1] = math.pi * t
+        g.location = a + Vector((0, 0, 60 * math.sin(math.pi * t) + h * t))
+        yield
+    lo, hi = world_box(g)
+    g.location.z -= lo[2]
+    yield from settle()
+    yield 1.0
+    yield from hold(frames(3.0))
+    _event('ESC', 'PRESS')
+    _event('ESC', 'RELEASE')
+    yield 0.4
+    yield
 
 
 SEGMENTS = [
     ("a_intro", seg_intro),
+    ("a_old", seg_old),
+    ("a_new", seg_new),
     ("b_volume", seg_volume),
     ("c_outside", seg_outside),
     ("d_collisions_on", seg_collisions_on),
@@ -352,8 +404,8 @@ SEGMENTS = [
     ("g_wallgap", seg_wallgap),
     ("h_problems", seg_problems),
     ("i_ignore", seg_ignore),
+    ("k_density", seg_density),
     ("j_fix", seg_fix),
-    ("k_report", seg_report),
 ]
 
 if __name__ == "__main__":

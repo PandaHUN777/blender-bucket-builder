@@ -7,20 +7,22 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
 CACHE=$ROOT/cache/check
-TAG=${TAG:-v1.5.1}    # a released snapshot, so a reel never films work in progress
-ADDON=$CACHE/addon/$TAG
+REV=${REV:-origin/main}    # a pushed snapshot, so a reel never films work in progress
+SHA=$(git -C "$ROOT/.." rev-parse --short "$REV")
+ADDON=$CACHE/addon/$SHA
 mkdir -p "$CACHE"
 case ${1:-} in
   capture)
     shift
     if [[ ! -d $ADDON/bucket_builder ]]; then
       mkdir -p "$ADDON"
-      git -C "$ROOT/.." archive "$TAG" bucket_builder | tar -x -C "$ADDON"
+      git -C "$ROOT/.." archive "$REV" bucket_builder | tar -x -C "$ADDON"
     fi
     BUCKET_BUILDER=${BUCKET_BUILDER:-$ADDON/bucket_builder}
-    # Full screen: a normal window can't reach 1920x1080 on a 1920x1080 desktop
+    # Full screen: a normal window can't reach 1920x1080 on a 1920x1080 desktop. Simulated events
+    # only: the density popup opens where the script puts the mouse, and the real mouse can't close it
     "$ROOT/lib/blender.sh" --addon bucket_builder="$BUCKET_BUILDER" \
-      --window-fullscreen --python "$HERE/shots.py" -- "$@" ;;
+      --window-fullscreen --enable-event-simulate --python "$HERE/shots.py" -- "$@" ;;
   edit)
     python3 "$HERE/edit.py" ;;
   *)
