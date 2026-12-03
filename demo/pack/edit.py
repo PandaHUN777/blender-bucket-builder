@@ -80,7 +80,7 @@ def card():
 # ------------------------------------------------------------------ the checklist (Build OK)
 
 INK, MUTED, BAR, GOOD = (235, 237, 241), (165, 170, 178), (242, 165, 49), (92, 196, 120)
-CL_X, CL_Y, CL_W, ROW = 30, 120, 640, 58
+CL_X, CL_Y, CL_W, ROW = 30, 120, 740, 58
 
 
 def checks():
@@ -96,14 +96,14 @@ def checks():
         out.append("Every part inside the build volume")
     if F.get("mesh_issues") == 0:
         out.append("Every part a closed, manifold mesh")
-    if F.get("dense_bands_live") == 0:
-        out.append("Density even by height: no crowded layers")
+    if float(F["density"]) < LIMIT:
+        out.append(f"Density {float(F['density']):.1f} % (under {LIMIT:g} %), spread by height")
     return out
 
 
 def cl_box():
     n = len(checks())
-    h = 96 + n * ROW + 120
+    h = 96 + n * ROW + 162
     im = Image.new("RGBA", (CL_W, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     d.rounded_rectangle((0, 0, CL_W - 1, h - 1), 18, fill=(17, 18, 21, 228))
@@ -126,7 +126,7 @@ def cl_item(k):
 
 
 def cl_time():
-    im = Image.new("RGBA", (CL_W - 40, 110), (0, 0, 0, 0))
+    im = Image.new("RGBA", (CL_W - 40, 116), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     d.text((10, 6), f"Packed in {float(F['seconds']):.0f} s", font=font("bold", 54), fill=(255, 196, 92))
     d.text((12, 72), f"{F['placed']} of {F['total']} parts, {float(F['height']):.0f} mm high", font=font("regular", 26), fill=MUTED)
@@ -184,18 +184,21 @@ def _layers(d, x, y, w, h, rows, title, note, top, scale=50.0):
 
 
 def panel_density():
-    """Small multiples on one scale: the same parts and limit, kept low and staggered."""
-    w, h = 430, 560
+    """Small multiples on one scale: the same parts kept low and staggered under the limit, and no limit."""
+    w, h = 620, 560
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     d.rounded_rectangle((0, 0, w - 1, h - 1), 16, fill=(17, 18, 21, 232))
     d.text((22, 16), "Density of each 1 mm layer", font=font("bold", 26), fill=INK)
-    d.text((22, 50), f"same parts, {LIMIT:g} % limit, same scale", font=font("regular", 20), fill=MUTED)
-    keep, live = profile("keep"), profile("live")
-    top = max(max(z for z, _ in keep), max(z for z, _ in live)) + 2
-    ch = 340
-    _layers(d, 22, 92, 170, ch, keep, "Kept low", f"busiest {peak('keep'):.0f} %", top)
-    _layers(d, 232, 92, 170, ch, live, "Staggered", f"busiest {peak('live'):.0f} %", top)
+    d.text((22, 50), "the same parts, floor at the bottom, same scale", font=font("regular", 20), fill=MUTED)
+    cols = [("keep", "Kept low", f"{LIMIT:g} % limit"), ("live", "Staggered", f"{LIMIT:g} % limit"), ("d0", "No limit", "")]
+    rows = {k: profile(k) for k, _t, _n in cols}
+    top = max(max(z for z, _ in r) for r in rows.values()) + 2
+    for i, (k, title, sub) in enumerate(cols):
+        x = 22 + 200 * i
+        _layers(d, x, 92, 170, 340, rows[k], title, f"busiest {peak(k):.0f} %", top)
+        if sub:
+            d.text((x, 500), sub, font=font("regular", 20), fill=MUTED)
     return im
 
 
@@ -378,13 +381,13 @@ def build():
             Still(card, 3.0, name="title"),
             seg("a_pile", hold=3.2, fade_in=0.6),
             seg("b_settings"),
-            seg("c_packing", fit=8.0, hold=0.8),
+            seg("c_packing", fit=7.0),
+            seg("c2_fill"),
             seg("d_result"),
+            seg("f2_dense"),
             seg("d2_voxels", fade_in=0.4),
             Anim(fft_frame, FFT_SECONDS, fade_in=0.4, name="fft"),
             seg("d3_exact", fade_in=0.4),
-            seg("f_density"),
-            seg("f2_dense"),
             seg("g_clear"),
             seg("k_stack"),
             seg("k_hand"),
@@ -404,12 +407,12 @@ def build():
                     "info", "b_settings", 0.2, "b_settings", 3.3),
             Caption("Goals: what it optimizes", "Within those limits: big parts first, then as low and as even as it can",
                     "info", "b_settings", 3.5),
-            Caption("Pack", f"Live, sped up {float(F['seconds']) / 8.0:.0f}x. It runs in the background: 8 processes on this workstation",
-                    "neutral", "c_packing", 0.0, "c_packing", 5.6),
-            Caption(f"{F['placed']} of {F['total']} parts placed", "Parts move in as the packer places them, then it spreads them out",
-                    "amber", "c_packing", 5.8),
+            Caption("Pack", f"Its progress in the badge, sped up {float(F['seconds']) / 6.0:.0f}x: 8 processes on this workstation",
+                    "neutral", "c_packing", 0.0, "c2_fill", 1.2),
+            Caption(f"{F['placed']} of {F['total']} parts placed", "The packer's result, arriving from the staging area",
+                    "amber", "c2_fill", 1.5),
             Caption("Build OK", f"{float(F['height']):.0f} mm high, {float(F['density']):.1f} % dense", "good", "d_result", 0.3),
-            Caption("How it searches: voxels", "Every part becomes a grid (shown at 2 mm); open cavities stay empty for others to nest in",
+            Caption("How packing works: voxels", "Every part becomes a grid (shown at 2 mm); open cavities stay empty for others to nest in",
                     "info", "d2_voxels", 1.0, "d2_voxels", 9.3),
             Caption("Grown by the gap", f"If two grown parts share no cell, they really are at least {GAP:g} mm apart", "info",
                     "d2_voxels", 9.5),
@@ -421,15 +424,13 @@ def build():
                     "good", "fft", 9.6),
             Caption("Then the real meshes", "A collision engine moves parts to the exact gap and checks every pair", "good",
                     "d3_exact", 0.3),
-            Caption(f"{LIMIT:g} % density limit", f"{float(F['height']):.0f} mm high: parts staggered so that no layer gets crowded",
-                    "good", "f_density", 0.6, "f_density", 4.8),
-            Caption("Kept low vs staggered", f"Same parts and limit: the busiest layer is {peak('keep'):.0f} % kept low, {peak('live'):.0f} % staggered",
-                    "good", "f_density", 5.0),
             Caption("No density limit", f"As tight as it goes: {D0['h']:.0f} mm high, {D0['d']:.0f} % dense", "bad",
-                    "f2_dense", 0.8, "f2_dense", 4.6),
-            *([Caption("Dense layers highlighted", "Evaluate Density marks the crowded layers" + ("; Crosscut cuts through the densest" if CUT else ""),
-                       "amber", "f2_dense", 4.8)] if DENSE_SHOWN else []),
-            Caption("100 saddle chips (“Pringles”)", "Like shapes that nest, the hard case for a packer", "amber", "k_stack", 0.4),
+                    "f2_dense", 0.4, "f2_dense", 3.6),
+            Caption("Kept low vs staggered", f"Under the {LIMIT:g} % limit the busiest layer is {peak('keep'):.0f} % kept low, {peak('live'):.0f} % staggered",
+                    "good", "f2_dense", 3.8, "f2_dense", 8.6),
+            *([Caption("Highlight dense layers", "Review and fix problem areas with a single click", "amber", "f2_dense", 8.8)]
+              if DENSE_SHOWN else []),
+            Caption("The Pringle Problem", "Challenge: identify similar shapes that can nest efficiently", "amber", "k_stack", 0.4),
             Caption("This is how you'd pack them by hand", "The stack split in half, laid on their sides in two rows", "info", "k_hand", 0.6),
             Caption("Mixed up in the staging area", "Every chip turned at random", "neutral", "k_scatter", 0.4),
             Caption("This is how most packers handle it", f"Simulated: chips kept as they lie, dropped in. {CB['n']} of 100 fit, {CB['h']:.0f} mm high",
@@ -443,7 +444,7 @@ def build():
         ],
         panels=[
             *_item_panels(),
-            Panel(panel_density, "f_density", 4.8, "f_density", None, x=20, y=120),
+            Panel(panel_density, "f2_dense", 3.8, "f2_dense", 8.6, x=20, y=120),
         ],
     )
 
@@ -454,7 +455,7 @@ def stills(d):
     clean = dataclasses.replace(EDIT, captions=[])
     starts, _ = EDIT.layout()
     at = {c.name: (s, c.n) for c, s in zip(EDIT.clips, starts)}
-    picks = {"autopacker-build-check.png": ("d_result", -15), "density-side-by-side.png": ("f_density", -15),
+    picks = {"autopacker-build-check.png": ("d_result", -15), "density-side-by-side.png": ("f2_dense", int(8.0 * FPS)),
              "autopacker-chips-nested.png": ("k_good", -15), "autopacker-fft.png": ("fft", int(13.0 * FPS))}
     for name, (clip, k) in picks.items():
         s, n = at[clip]

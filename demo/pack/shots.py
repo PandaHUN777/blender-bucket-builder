@@ -137,7 +137,7 @@ def setup():
 def mesh_object(name, V, F, color, smooth=False):
     me = bpy.data.meshes.get(name) or bpy.data.meshes.new(name)
     if not me.vertices:
-        me.from_pydata(np.asarray(V).tolist(), [], np.asarray(F).tolist())
+        me.from_pydata(np.asarray(V).tolist(), [], [list(map(int, f)) for f in F])
         me.update()
         if smooth:
             for p in me.polygons:
@@ -227,24 +227,40 @@ def seg_settings():
 
 
 def seg_packing():
-    """The real packer runs, filmed throughout (the edit plays it sped up): parts move into place as it
-    places them, and its progress shows in the badge."""
+    """The real packer runs, filmed throughout for its progress badge (the edit plays it sped up). The
+    parts are held in the staging area on film while it works (seg_fill then shows the result arriving):
+    each layout the add-on applies is kept, and the last one is the result."""
     with C.override():
         r = bpy.ops.bucketbuilder.pack('INVOKE_DEFAULT', selected_only=False)
     C.log("pack", r)
     job = importlib.import_module(BB + ".packing").JOB
     t0 = time.perf_counter()
     yield 0.3
+    objs = list(START)
+    last = {}
+
+    def keep():                                     # (per part: the add-on may move only what changed)
+        for o in objs:
+            if (o.matrix_world.translation - START[o].translation).length > 1e-4 or \
+                    o.matrix_world.to_quaternion().rotation_difference(START[o].to_quaternion()).angle > 1e-4:
+                last[o] = o.matrix_world.copy()
+                o.matrix_world = START[o]
     while job['running'] and time.perf_counter() - t0 < 600:
-        C.Pose.current().lerp(POSE_DONE, 0.012).apply()
+        keep()
         yield
         yield 0.1
-    for _ in range(frames(1.0)):                    # (the last moves and the badge settle)
-        C.Pose.current().lerp(POSE_DONE, 0.05).apply()
-        yield
+    yield 1.0
+    keep()
+    C.log("parts with no place:", sum(1 for o in objs if o not in last))
+    S["final"] = {o: last.get(o, START[o]) for o in objs}
     S["pack_msg"] = st().pack_last
-    C.log("packed:", S["pack_msg"])
+    for o in objs:
+        o.matrix_world = S["final"][o]
     _write_live()
+    for o in objs:
+        o.matrix_world = START[o]
+    yield from hold(frames(0.8))
+    C.log("packed:", S["pack_msg"])
 
 
 def _write_live():
@@ -269,6 +285,28 @@ def _write_live():
 def _save_facts():
     with open(os.path.join(CACHE, "facts.json"), "w") as f:
         json.dump(S["facts"], f, indent=1, default=str)
+
+
+def seg_fill():
+    """The packer's result arriving from the staging area, bottom layer first."""
+    objs = list(START)
+    final = S["final"]
+    order = sorted(objs, key=lambda o: final[o].translation.z)
+    n, each = frames(6.0), frames(1.0)
+    begin = {o: int((n - each) * k / len(order)) for k, o in enumerate(order)}
+    p0 = C.Pose.current()
+    for i in range(n):
+        p0.lerp(POSE_DONE, smoother((i + 1) / n)).apply()
+        for o in objs:
+            t = smoother(min(1.0, max(0.0, (i - begin[o]) / each)))
+            A, B = START[o], final[o]
+            loc = A.translation.lerp(B.translation, t)
+            loc.z += 140.0 * 4 * t * (1 - t)
+            o.matrix_world = Matrix.Translation(loc) @ A.to_quaternion().slerp(B.to_quaternion(), t).to_matrix().to_4x4()
+        yield
+    for o in objs:
+        o.matrix_world = final[o]
+    yield
 
 
 def seg_result():
@@ -335,6 +373,8 @@ def _cells_mesh(name, grid, h, origin, color):
 def seg_voxels():
     """A part as voxels, with its bore left empty, then grown by the gap."""
     from pack import voxel
+    st().show_dense = False
+    sidebar(["BUCKETBUILDER_PT_main"])
     st().monitor_volume = False
     st().detect_collisions = False
     st().report_density = False
@@ -351,6 +391,8 @@ def seg_voxels():
     halo = _cells_mesh("demo-halo", pg.kernel, h, org, (0.95, 0.72, 0.25))
     solid.hide_set(True)
     halo.hide_set(True)
+    for o in (solid, halo):
+        o.scale = (1.004,) * 3                     # (a hair larger: no z-fighting where faces meet the mesh)
     orbit((0, 0, 0), 210, 58, 28).apply()
     S["demo"] = (solid_mesh, solid, halo)
     yield from drift(orbit((0, 0, 0), 200, 56, 40), frames(2.4))
@@ -362,6 +404,7 @@ def seg_voxels():
         if not g[:, :, k].any():
             continue
         o = _cells_mesh("demo-layer-%03d" % k, g, h, org, (0.88, 0.50, 0.30))
+        o.scale = (1.004,) * 3
         o.hide_set(True)
         layers.append(o)
     n = frames(4.2)
@@ -420,25 +463,16 @@ def _tween_to(layout, n, lift=60.0):
     yield from tween(moves, n, lift=lift)
 
 
-def seg_density():
-    """The 10 % limit's layout (the live pack), with the Build Report open."""
-    sidebar(["BUCKETBUILDER_PT_main", "BUCKETBUILDER_PT_report"])
-    s = st()
-    s.report_density = True
-    yield from settled(60.0, report=True)
-    yield from camera(orbit((20, 0, 50), 760, 74, 14), frames(1.2))
-    yield from drift(orbit((20, 0, 50), 720, 72, 22), frames(8.0))
-
-
 def seg_dense():
     """No limit: the same parts packed as tight as they go, then its dense layers marked and cut."""
+    sidebar(["BUCKETBUILDER_PT_main", "BUCKETBUILDER_PT_report"])
     s = st()
     s.detect_collisions = False                     # (off while everything flies)
     s.pack_last = ""                                # (the live pack's numbers are not this layout's)
     yield from _tween_to(read_layout(os.path.join(CACHE, "d0.3mf")), frames(1.6))
     s.detect_collisions = True
     yield from settled(60.0, report=True)
-    yield from hold(frames(3.0))
+    yield from drift(orbit((20, 0, 40), 700, 66, 32), frames(7.0))
     s.show_dense = True                             # the dense bands, and Crosscut's section through the densest
     ops = importlib.import_module(BB + ".ops")
     S["facts"]["dense_bands_d0"] = len(ops.dense_bands(bpy.context.scene))
@@ -571,15 +605,39 @@ def _group_motion(group, t, rise=40.0):
 
 
 def seg_stack():
-    """100 chips in a stack, as they come in a can (without the can)."""
+    """100 chips in a stack inside a plain tube, which slides down and away, as out of a can."""
     obs = S["chips"]
-    n = frames(1.4)
+    top = max(o.matrix_world.translation.z for o in obs) + 14.0
+    tube = _tube("tube", 70.0, 74.0, top + 6.0)
+    tube.matrix_world = Matrix.Translation(HOME)
+    for o in obs:
+        o.hide_viewport = False
+    yield from hold(frames(1.0))
+    n = frames(2.2)
     for i in range(n):
-        for k, o in enumerate(obs):
-            if i >= int(k * (n - 4) / len(obs)):
-                o.hide_viewport = False
+        u = smoother((i + 1) / n)
+        tube.matrix_world = Matrix.Translation(HOME + Vector((-260 * u * u, -120 * u * u, -(top + 10) * u)))
         yield
-    yield from drift(orbit((-260, -40, 140), 1050, 68, 6), frames(2.6))
+    tube.hide_viewport = True
+    yield from drift(orbit((-260, -40, 140), 1050, 68, 6), frames(1.6))
+
+
+def _tube(name, r0, r1, height, segs=64):
+    """A plain hollow cylinder, open at the top, its foot at the origin."""
+    V, F = [], []
+    for z in (0.0, height):
+        for r in (r0, r1):
+            V += [(r * math.cos(2 * math.pi * i / segs), r * math.sin(2 * math.pi * i / segs), z) for i in range(segs)]
+    ring = lambda k, i: k * segs + i % segs          # noqa: E731 (rings: inner/outer at the foot, then at the top)
+    for i in range(segs):
+        F.append((ring(1, i), ring(1, i + 1), ring(3, i + 1), ring(3, i)))     # outside
+        F.append((ring(0, i + 1), ring(0, i), ring(2, i), ring(2, i + 1)))     # inside
+        F.append((ring(2, i), ring(3, i), ring(3, i + 1), ring(2, i + 1)))     # rim
+        F.append((ring(0, i), ring(0, i + 1), ring(1, i + 1), ring(1, i)))     # foot ring
+    F.append(tuple(ring(1, i) for i in range(segs - 1, -1, -1)))               # the bottom
+    o = mesh_object(name, V, F, (0.72, 0.73, 0.75))
+    o.bucket_builder_ignore = True
+    return o
 
 
 def seg_hand():
@@ -618,7 +676,7 @@ def seg_bad():
     for i, _ in enumerate(tween(moves, n, frames(0.7), lift=120.0)):
         p0.lerp(POSE_BAD, smoother((i + 1) / n)).apply()
         yield
-    yield from drift(orbit(POSE_BAD.target, POSE_BAD.dist * 0.95, 64, 18), frames(3.6))
+    yield from drift(orbit((-40, -470, 80), 1900, 55, 8), frames(3.6))      # (the bucket and every chip left over)
 
 
 def seg_undo():
@@ -778,7 +836,7 @@ def seg_wedge_pair():
     S["wpair"] = (a, b)
     (oa, _), (ob, _) = wd[a], wd[b]
     oa.matrix_world, ob.matrix_world = A_t, B_same
-    ob.color = (*palette[wd[a][1]], 1.0)
+    ob.color = (*palette[wd[b][1]], 1.0)
     # the chips lift away while the view goes to the two wedges
     A_ch = {k: o.matrix_world.copy() for k, o in enumerate(obs)}
     p0 = C.Pose.current()
@@ -801,8 +859,6 @@ def seg_wedge_pair():
     Mid = up @ B_t.to_3x3().to_4x4()
     n = frames(1.8)
     for i, _ in enumerate(tween([(ob, B_same, Mid)], n)):
-        if i == int(n * 0.6):
-            ob.color = (*palette[wd[b][1]], 1.0)
         yield
     yield from tween([(ob, Mid, B_t)], frames(1.4))
     yield from drift(C.Pose(pose.target, pose.dist * 0.92, pose.quat), frames(2.2))
@@ -850,11 +906,11 @@ SEGMENTS = [
     ("a_pile", seg_pile),
     ("b_settings", seg_settings),
     ("c_packing", seg_packing),
+    ("c2_fill", seg_fill),
     ("d_result", seg_result),
+    ("f2_dense", seg_dense),
     ("d2_voxels", seg_voxels),
     ("d3_exact", seg_exact),
-    ("f_density", seg_density),
-    ("f2_dense", seg_dense),
     ("g_clear", seg_clear),
     ("k_stack", seg_stack),
     ("k_hand", seg_hand),
