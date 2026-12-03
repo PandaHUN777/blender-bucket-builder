@@ -5,6 +5,12 @@ before 1.6.4 are in `AGENTS.md` ("Working notes: state") and the GitHub releases
 
 ## Unreleased
 
+* **Replace Part...** (#67; Manual Packing, and Object > Link/Transfer Data): gives every copy of a part
+  another mesh, each copy staying where it was, for example customer parts swapped for stand-ins before a
+  file is shared. Copies are linked duplicates and, by default, separate meshes of the same shape however
+  they are placed (never a mirror image). The replacement keeps its own coordinates when it was modelled in
+  the part's, and is otherwise fitted to the part (centers of mass and principal axes); As Placed copies a
+  placement you set by hand. Names, collections, buckets and settings stay; one undo step.
 * **Shells within a part are no longer a mesh warning** (touching or overlapping): slicing fuses them
   into one solid. The Union Shells repair went with it.
 * **Packed builds are centered in X and Y** (#60, Center in Bucket under Autopacking, on by default): at the

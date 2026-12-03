@@ -305,3 +305,18 @@ Later:
   at most three remaining problems in the result line.
 * **Not asked:** whether mesh errors should block export.
 * **Later:** self-intersection check; why Jiggle could not free a part (#32).
+
+## 2026-12-03 (Replace Part, #67)
+
+* **Asked:** replace every copy of one part with another mesh, keeping each copy's placement (customer
+  parts swapped for synthetic rebuilds); find copies by shared mesh or same geometry; handle rebuilds
+  modelled in the same frame or not; keep names, collections, bucket membership and flags; one undo
+  step; change nothing else; native UI; the live check flags new problems.
+* **Assumed:** placement Automatic by default (Same Coordinates when it fits within 1.5 x the fit's
+  surface distance); Same Shape by default with a 1e-4 tolerance; mirror images are other parts; the
+  whole scene is searched (every bucket), Selected Only limits it; names are kept; the mesh before
+  modifiers is compared; old meshes are left without users (dropped on save); a warning when the
+  volumes differ by more than 2 x.
+* **Not asked:** whether copies should also take the replacement's name; whether only the active bucket
+  should be searched.
+* **Later:** a rename option; matching by evaluated geometry; a screenshot of the dialog for the guide.

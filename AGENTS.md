@@ -28,6 +28,7 @@ Cursor and Gemini CLI read it directly.
     python3 tests/test_pack_meshio.py; python3 tests/test_pack_metrics.py; python3 tests/test_pack_cli.py
     python3 tests/test_private_guard.py  # nothing from benchmarks/private/ is committed
     python3 tests/test_engine_boundary.py   # core/ and pack/ import nothing from Blender
+    python3 tests/test_match.py          # Replace Part's matching: shape keys, rigid moves, fitting a rebuild
     python3 tests/test_pack_voxel.py; python3 tests/test_pack_greedy.py; python3 tests/test_pack_pattern.py
     python3 tests/test_pack_quality.py; python3 tests/test_pack_stack.py; python3 tests/test_pack_job.py   # the packer (job: about 20 minutes)
     python3 tests/test_pack_spread.py   # Spread, about 2 minutes
@@ -41,6 +42,7 @@ Cursor and Gemini CLI read it directly.
     blender --background --python tests/blender_test.py          # end to end
     blender --background --python tests/blender_ui_test.py       # every panel and menu
     blender --background --python tests/blender_arrange_test.py  # Arrange tools
+    blender --background --python tests/blender_swap_test.py     # Replace Part (window: blender_gui_swap.py, undo)
     blender --background --python tests/blender_large_test.py    # large parts, memory
     blender --background --python tests/blender_report_test.py   # Build Report
     blender --background --python tests/blender_pack_test.py     # the Pack operator
@@ -81,6 +83,7 @@ cannot be downloaded.
       overlay.py             viewport drawing and the wording of the verdict
       ui.py, ops.py, props.py   sidebar, operators, settings and printer profiles
       arrange.py             Arrange tools (independent of the checker)
+      swap.py                Replace Part: every copy of a part gets another mesh (matching in pack/match.py)
       report.py              Build Report
       buckets.py             several buckets in one file (collections side by side)
       compare.py             Compare Layouts: alternatives packed side by side, Keep This Layout

@@ -266,6 +266,21 @@ and can be undone.
   snapping off. If you have ticked "Snap onto Selectable Only" in Blender's
   snapping options, untick it: the wireframe is not selectable. Leave it out
   when you export the scene as a whole.
+* **Replace Part...** (also in Object > Link/Transfer Data): gives every
+  copy of a part another mesh, each copy staying where it was, for example
+  to swap parts you may not share for stand-ins you modelled. Choose the
+  part (the active object) and, in the dialog, the object to replace it
+  with; with two objects selected, the active one is the replacement, as
+  with Link Object Data. **Copies** are linked duplicates and, with Same
+  Shape, separate meshes of the same geometry however they are placed (a
+  mirror image is another part). **Placement**: Same Coordinates when the
+  replacement was modelled in the part's own coordinates, Fit to Part when
+  it was not (centers of mass and principal axes lined up), As Placed when
+  you have put it on the part yourself; Automatic picks the first or the
+  second. Each copy keeps its name, collection, bucket and settings; the
+  replacement object itself is left alone. The old meshes are no longer
+  used, so Blender drops them when the file is saved. The build check then
+  shows any new collision or clearance problem.
 
 ### Pack (Experimental)
 

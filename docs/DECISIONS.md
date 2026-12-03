@@ -625,6 +625,37 @@ from Calvin's "20 % to 0 over about 5 - 10 mm": a 20-point taper over 7 mm passe
 flagged. The rise from the floor is not checked (nothing below the build's bottom). Shown as a Build
 Report row; not in the Problems list, and the packer doesn't stagger tops yet (the rest of #63).
 
+**Replace Part: copies found by shape, placement by coordinates or by fit (2026-12-03, #67)**
+- Context: the owner wants to swap every copy of a customer part for a synthetic rebuild and keep the
+  layout. Blender's Link Object Data (Ctrl+L) already gives selected objects the active one's mesh, and
+  Select Linked / Select Similar find copies; but Select Linked only finds linked duplicates (imports
+  give each copy its own mesh), Select Similar's tolerances match unrelated parts of similar size, and
+  Link Object Data keeps each object's transform, so a rebuild modelled in other coordinates lands off
+  the part, turned and shifted, on every copy. Hence a dedicated operator (`swap.py`, the matching in
+  `pack/match.py`, NumPy only).
+- Decision: copies are the objects sharing the part's mesh, plus (Same Shape, the default) separate
+  meshes whose vertex and triangle counts, solid volume, area and principal moments agree within 1e-4,
+  confirmed by an exact rigid move (vertex for vertex, else principal axes and ICP on the vertices); a
+  mirror image is never a copy. Placement: Same Coordinates (each copy keeps its transform: what Link
+  Object Data does), Fit to Part (solid centers of mass and principal axes, the 24 turns of the axes and
+  15-degree turns about the odd axis of a round part, ranked on surface points, refined by ICP point to
+  point then point to plane), As Placed (the user lines it up once), and Automatic (Same Coordinates when
+  its surface distance is within 1.5 x the fit's, else Fit). The chosen part's placement goes to every
+  other copy through the move from the part to that copy. The objects themselves are kept (names,
+  collections, buckets, packing flags, custom properties, modifiers, ignored problems, children, whose
+  world placement is restored); the replacement object is not touched; one undo step. The old meshes are
+  left without users, so Blender drops them on save, which is the point when the parts are sensitive.
+- Alternatives: new objects per copy (loses names, flags, ignore entries and bucket membership); vertex
+  means for the principal frame (depends on tessellation: a rebuild is cut differently); bounding-box
+  centers (shift with a single extra feature); matching copies by Blender's evaluated mesh (the mesh is
+  what is replaced, so the mesh is compared).
+- Assumed (Claude): the default placement Automatic and its 1.5 x rule; the 1e-4 shape tolerance;
+  Same Shape as default; copies searched in the whole scene, every bucket; names kept even though a name
+  may itself be sensitive (a rename option is a follow-up); a size warning when volumes differ by more
+  than 2 x (units).
+- Revisit if: a fit lands on the wrong one of two nearly symmetric turns (As Placed is the way out);
+  rebuilds with other topology on purpose need matching by evaluated geometry.
+
 ## Tried and abandoned
 
 **Hiding the snap wireframe**
@@ -668,4 +699,5 @@ Report row; not in the Problems list, and the packer doesn't stagger tops yet (t
 | Overflow into new buckets: each round gets the full time set; only Pack From Scratch overflows | Assumed 2026-12-01 (Claude) |
 | Compare Layouts presets: Print Quality First at 8 %, Fewest Buckets at 20 % | 20 % kept by the owner (2026-12-01). 8 % stays until he confirms HP's own figure: the only one found, 8 - 10 %, came through Formlabs, so no text calls it HP's number (#59) |
 | Bucket Monitoring mixed state shown as "(2 of 3)", lit when any check is on | Claude's choice 2026-12-01 |
+| Replace Part: Automatic placement, 1e-4 shape tolerance, Same Shape and whole scene by default, names kept | Assumed 2026-12-03 (Claude), #67 |
 | What was asked and what was assumed, item by item | `docs/TALLY.md` |
