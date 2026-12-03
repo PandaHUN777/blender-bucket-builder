@@ -275,3 +275,36 @@ not be exported to be judged by our referee.
 
 Runs on five more buckets were spoiled (other windows in the way) and are not
 reported. SmartStream packs in seconds; it does not reach the same density.
+
+**Correction (2026-12-02).** SmartStream without a printer offers only a
+332 x 190 x 248 mm volume (an MJF 580's floor, found from its own density
+readout), not the 5600's 380 x 284 mm, so the table above compares different
+floors and "about half the height" was wrong. Rerun on the eight standard
+buckets with Bucket Builder on SmartStream's own volume at 5 mm gaps and 30 s
+(`python -m pack pack --volume 332 190 248 --mode free --gap 5 --wall-gap 5
+--max-density 0 --goal rush --time 30 --referee`):
+
+| Bucket | SmartStream Auto-pack | Bucket Builder, same volume |
+|---|---|---|
+| keycaps | 92 mm, 8 % | 73.0 mm, 10.1 %, clean |
+| figurines | 125.1 mm, 3.7 % | 36.9 mm, 12.5 %, clean |
+| nuts | 228 mm, 8.4 % | 98.1 mm, 19.6 %, clean |
+| pringles | 94 of 150 outside the volume | 125.0 mm, clean (203 s) |
+| tees | 56 of 200 outside the volume | 106.0 mm, clean |
+| bureau-day | 160 mm, 10 parts flagged with errors | 78.0 mm, clean |
+| workshop | parts outside, 12 flagged | 202.9 mm, **28 pairs closer than 5 mm** (referee) |
+| one-offs | left unplaced | 58 of 60 (one part larger than the volume) |
+
+## 12. Standard benchmark set (rule, Calvin 2026-12-02)
+
+Every packer, ours and others, is run on the same standard buckets with the
+same rules (volume, gaps, wall gap, rotation, density limit, judged by the same
+referee), so that results form one continuous dataset over time. The standard
+set is the eight synthetic buckets of the Workbench table (keycaps, pringles,
+tees, figurines, nuts, bureau-day, workshop, one-offs) plus the kit bucket
+(sets per bucket). A packer that cannot use these rules (SmartStream's volume
+and 5 mm minimum) is run as close as it allows, with the difference stated
+beside its numbers, and Bucket Builder is rerun under the same constraint. New
+buckets join the set; none leave it. Results live on the Workbench
+`autopacker` card (`bench` in its row).
+
