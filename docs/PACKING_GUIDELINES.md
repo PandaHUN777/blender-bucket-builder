@@ -23,6 +23,13 @@ most of them.
 | Density limit (PQ-03) | Max Density, 10 % | Too dense overheats: warping, growth, fused powder. The packer builds higher rather than exceed it | Calvin, 2026-12-02 (10 %); published (8 - 12 %). Scenes where the value was never changed read the new default; a value the user set stays |
 | Density is measured over the height the parts fill | lowest to highest point | Lifting a whole build changes nothing | Calvin (correction from production) |
 
+## Checks in the Build Report
+
+| Check | Number | Why | Source |
+| --- | --- | --- | --- |
+| Dense Layers | layers over the density target (Max Density) are a warning; only when none is, layers above the mean + 1.5 standard deviations are a softer note | A target should always be set; the statistical note only flags outliers | Calvin, 2026-12-02 (#64) |
+| PQ-15 Sharp Density Change | more than 15 points of layer density within 5 mm, up or down, the empty powder above the build included | A dense layer under a near-empty one is a thermal shock; 20 % tapering to 0 over 5 - 10 mm is fine | Calvin's rule, 2026-12-02 (#63); 15 points and 5 mm proposed by Claude. A check only: the packer doesn't stagger tops yet |
+
 ## Soft goals (traded against each other)
 
 The **Part Quality** slider (0 - 100 %, default 50 %) scales these; the hard rules stay at every
@@ -84,6 +91,7 @@ slider scales them together. Not yet ranked:
 * PQ-06 Flat face by a wall
 * PQ-07 Flat face up
 * PQ-09 Shallow face
+* PQ-15 Sharp density change (a check only)
 
 ## Known as rules, not built yet
 

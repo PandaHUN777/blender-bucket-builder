@@ -241,6 +241,22 @@ numbers as placeholders).
   less dense ones), which may limit heat bleeding downward [S7]. Not
   confirmed by practice here; noted as a candidate rule.
 
+### PQ-15 Sharp density changes between nearby layers
+
+* **Problem**: a dense layer right under a near-empty one (or the reverse) is a
+  thermal shock, even when each layer is fine on its own: an array of large
+  cubes all ending at one height goes from about 20 % to 0 in one layer. The
+  powder above the top of a build counts as empty layers, as do gaps between
+  stacked arrays.
+* **Detect**: the layer profile, from the build's bottom to a window above its
+  top; a change of more than `STEP_CHANGE_PCT` within `STEP_WINDOW_MM`, up or
+  down (`plot.density_steps`). The Build Report shows it as Sharp Density
+  Change, a warning.
+* **Avoid**: planned: the packer staggers part tops so density tapers off
+  (#63, a soft goal under Part Quality). Not built: it is a check only.
+* **Source**: the owner, 2026-12-02 ("ramp 20 % to 0 over about 5 - 10 mm").
+  **Numbers**: proposed: 15 points within 5 mm (a 20 % taper over 7 mm passes).
+
 
 These are about what a good layout is for the business, not about the
 parts' surfaces.
@@ -344,6 +360,8 @@ Every print-quality number the add-on uses lives in one module, `bucket_builder/
 | PQ-05/06 | Flat Faces Close, Flat Face by a Wall | `NEAR_LOOSE_MM` | 5 mm | ... the distance for faces PARALLEL_LOOSE_DEG off parallel | Calvin, 2026-12-02 |
 | PQ-07 | Flat Face Up | `CAPILLARY_DEG` | 1 degrees | a large flat face facing up within this of flat: the capillary (meniscus) defect | practitioner |
 | PQ-09 | Shallow Face | `STAIR_DEG` | 10 degrees | a large flat face tilted more than the capillary limit but less than this: stair-stepping, worse than the capillary defect; 10 degrees and more is fine | the owner, 2026-11-19 |
+| PQ-15 | Sharp Density Change | `STEP_CHANGE_PCT` | 15 % points | layer density changing by more than this within STEP_WINDOW_MM (up or down; the empty powder above the build counts): a thermal shock. A taper of 20 % to 0 over about 7 mm passes, a stop at one height does not | the owner's rule, 2026-12-02; numbers proposed (Claude) |
+| PQ-15 | Sharp Density Change | `STEP_WINDOW_MM` | 5 mm | ... the height over which the change is measured | the owner (5 - 10 mm), 2026-12-02; 5 proposed |
 | PQ-05 - 09 | (all face rules) | `MIN_AREA_MM2` | 2500 mm^2 | a flat face counts from this area (50 x 50 mm), in every rule | Calvin, 2026-12-02 |
 <!-- /pq-table -->
 

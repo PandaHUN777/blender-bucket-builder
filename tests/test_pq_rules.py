@@ -43,6 +43,34 @@ def main():
     want = ['up', 'up', 'shallow', 'shallow', '', '', 'wall', '', 'shallow']
     check(got == want, 'faces by tilt: flat up, shallow, fine, wall, flat down, shallow down', got)
     wall_near_tests()
+    density_tests()
+
+
+def density_tests():
+    """Dense layers over the target (#64) and sharp density changes (#63, PQ-15) on made-up profiles."""
+    import types
+    from pack import plot
+    r = types.SimpleNamespace(band=1.0, height=40.0, bottom=0.0, target=0.10,
+                              layer_density=np.r_[np.full(20, 0.08), np.full(5, 0.14), np.full(15, 0.08), np.zeros(10)])
+    st = plot.layer_stats(r)
+    check(st['rule'] == 'target' and st['n_dense'] == 5, 'layers over the 10 % target are the dense ones', st['n_dense'])
+    check(plot.dense_bands(r) == [(20.0, 25.0)], 'and the band to show', plot.dense_bands(r))
+    r.target = 0.20
+    st = plot.layer_stats(r)
+    check(st['rule'] == 'spread' and st['n_dense'] == 5, 'none over the target: the softer mean + 1.5 sigma note', st)
+    r.target = None
+    check(plot.layer_stats(r)['rule'] == 'spread', 'no target: the softer note')
+    r.target = 0.10
+    r.layer_density = np.r_[np.full(40, 0.2), np.zeros(10)]
+    got = plot.density_steps(r)
+    check(len(got) == 1 and got[0][2] == 0.2 and got[0][3] == 0.0 and got[0][0] > 34,
+          '20 % stopping at one height: a sharp change at the top of the build', got)
+    r.height = 37.0
+    r.layer_density = np.r_[np.full(30, 0.2), np.linspace(0.2, 0.0, 8)[1:], np.zeros(13)]
+    check(plot.density_steps(r) == [], 'tapered 20 % to 0 over 7 mm: no step', plot.density_steps(r))
+    r.height = 40.0
+    r.layer_density = np.r_[np.full(15, 0.02), np.full(10, 0.22), np.full(15, 0.04), np.zeros(10)]
+    check(len(plot.density_steps(r)) == 2, 'a dense band inside the build: its rise and its fall', plot.density_steps(r))
 
 
 def cube(size):

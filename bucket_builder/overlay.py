@@ -869,7 +869,8 @@ def _dense_cache(mon, st):
     """ops.dense_bands for this monitor, worked out once per density result and volume."""
     from . import ops
     res = mon.report.result
-    key = (id(res), tuple(st.volume_size), tuple(st.volume_offset), st.volume_align, mon.mm_per_unit)
+    key = (id(res), getattr(res, 'target', None), tuple(st.volume_size), tuple(st.volume_offset), st.volume_align,
+           mon.mm_per_unit)
     cache = _state.get('dense')
     if cache is None or cache[0] != key:
         cache = (key, ops.dense_bands_of(mon, st))

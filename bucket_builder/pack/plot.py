@@ -28,9 +28,14 @@ DENSE = (1.0, 0.45, 0.2)
 SPARSE = (0.55, 0.55, 0.55)
 
 
-def layer_stats(rep):
+def layer_stats(rep, target=None):
     """Statistics of the layer densities over the packed height, or None: mean, std, min, max,
-    the dense and sparse thresholds and how many layers are past each."""
+    the dense and sparse thresholds and how many layers are past each.
+
+    Which layers are dense (#64; the owner, 2026-12-02): those over the density target (`target`, or
+    the report's own `target`, a fraction), and that is a warning (`rule` 'target'). Only when no
+    layer exceeds the target, or there is none, the softer statistical note: layers above the mean by
+    more than OUTLIER standard deviations (`rule` 'spread', informational)."""
     if rep is None or rep.layer_density is None or rep.height <= 0:
         return None
     lo = max(0, int(np.floor(getattr(rep, 'bottom', 0.0) / rep.band + 1e-9)))
@@ -40,8 +45,14 @@ def layer_stats(rep):
         return None
     mean, std = float(d.mean()), float(d.std())
     dense, sparse = mean + OUTLIER * std, mean - OUTLIER * std
+    n_dense = int((d > dense).sum()) if std > 0 else 0
+    rule = 'spread'
+    if target is None:
+        target = getattr(rep, 'target', None)
+    if target and target > 0 and bool((d > target).any()):
+        dense, n_dense, rule = float(target), int((d > target).sum()), 'target'
     return {'mean': mean, 'std': std, 'min': float(d.min()), 'max': float(d.max()),
-            'dense': dense, 'sparse': sparse, 'n_dense': int((d > dense).sum()) if std > 0 else 0,
+            'dense': dense, 'sparse': sparse, 'n_dense': n_dense, 'rule': rule, 'target': target or None,
             'n_sparse': int((d < sparse).sum()) if std > 0 else 0, 'layers': int(d.size), 'band': rep.band}
 
 
@@ -50,7 +61,7 @@ def dense_bands(rep, merge_mm=2.0):
     closer than merge_mm joined. What the Build Report's Show Dense Layers highlights and steps through
     (#53)."""
     st = layer_stats(rep)
-    if st is None or st['std'] <= 0 or not st['n_dense']:
+    if st is None or not st['n_dense'] or (st['rule'] == 'spread' and st['std'] <= 0):
         return []
     used = max(1, int(np.ceil(rep.height / rep.band - 1e-9)))
     d = np.maximum(rep.layer_density[:used], 0.0)
@@ -61,6 +72,52 @@ def dense_bands(rep, merge_mm=2.0):
             out[-1] = (out[-1][0], z1)
         else:
             out.append((z0, z1))
+    return out
+
+
+def density_steps(rep, change=None, window_mm=None):
+    """Sharp density changes between nearby layers (#63, PQ-15; the owner, 2026-12-02: a dense layer
+    right under a near-empty one is a thermal shock, at the top of a build too). Layers from the
+    build's bottom up to `window_mm` above its top, the powder above it counting as empty; a step
+    is where the density changes by more than `change` (a fraction) within `window_mm`. Returns
+    [(z_from, z_to, density_from, density_to)] in mm above the floor, the largest change of each run
+    of flagged positions, lowest first."""
+    from . import pq_rules
+    change = pq_rules.STEP_CHANGE if change is None else change
+    window_mm = pq_rules.STEP_WINDOW_MM if window_mm is None else window_mm
+    if rep is None or rep.layer_density is None or rep.height <= 0:
+        return []
+    band = rep.band
+    w = max(1, int(round(window_mm / band)))
+    lo = max(0, int(np.floor(getattr(rep, 'bottom', 0.0) / band + 1e-9)))
+    hi = max(lo + 1, int(np.ceil(rep.height / band - 1e-9)))
+    d = np.maximum(np.asarray(rep.layer_density[lo:hi], float), 0.0)
+    d = np.concatenate([d, np.zeros(w)])                     # (the empty powder above the build)
+    # the largest change from each layer to any layer within the window above it
+    n = len(d) - w
+    if n <= 0:
+        return []
+    best_j = np.zeros(n, int)
+    best = np.zeros(n)
+    for k in range(1, w + 1):
+        diff = d[k:k + n] - d[:n]
+        better = np.abs(diff) > np.abs(best)
+        best = np.where(better, diff, best)
+        best_j = np.where(better, k, best_j)
+    flag = np.abs(best) > change + 1e-12
+    out = []
+    i = 0
+    while i < n:
+        if not flag[i]:
+            i += 1
+            continue
+        j = i
+        while j + 1 < n and flag[j + 1]:
+            j += 1
+        m = i + int(np.argmax(np.abs(best[i:j + 1])))
+        a, b = m, m + int(best_j[m])
+        out.append(((lo + a + 0.5) * band, (lo + b + 0.5) * band, float(d[a]), float(d[b])))
+        i = j + 1
     return out
 
 
@@ -177,7 +234,7 @@ def profile_pixels(rep, size=256, selected=None, scale=2):
     ys = (np.arange(used) + 0.5) / used * h - 0.5
     xs = d / xmax * w
     color = np.zeros((used, 3), np.float32) + np.asarray(BAR, np.float32)
-    if st is not None and st['std'] > 0:
+    if st is not None and (st['std'] > 0 or st['rule'] == 'target'):
         color[d > st['dense']] = DENSE
         color[(d < st['sparse']) & (np.arange(used) * rep.band >= getattr(rep, 'bottom', 0.0))] = SPARSE
 

@@ -614,6 +614,17 @@ is a scene property: Blender stores a value only once it has been set, so scenes
 it read the new default and a value set by hand stays; no migration was added. The engine's
 `Settings.max_density` default follows (tests and the command line).
 
+**Dense layers over the target; sharp density changes (2026-12-03, #64, #63)**
+#64 (Calvin, 2026-12-02): `plot.layer_stats` takes the density target (the report's `target`, set from
+Max Density when a result is taken or the setting changes, without a new measurement): layers over it
+are dense, a warning (`rule` 'target'); only when none is, the mean + 1.5 sigma outliers, a note
+(`rule` 'spread'). A target of 0 (no limit) falls back to the note. #63: `plot.density_steps` flags
+changes of more than `STEP_CHANGE_PCT` (15 points) within `STEP_WINDOW_MM` (5 mm), up or down, from the
+build's bottom to a window above its top (the powder above counts as 0). Numbers proposed by the agent
+from Calvin's "20 % to 0 over about 5 - 10 mm": a 20-point taper over 7 mm passes, over 5 mm or less is
+flagged. The rise from the floor is not checked (nothing below the build's bottom). Shown as a Build
+Report row; not in the Problems list, and the packer doesn't stagger tops yet (the rest of #63).
+
 ## Tried and abandoned
 
 **Hiding the snap wireframe**

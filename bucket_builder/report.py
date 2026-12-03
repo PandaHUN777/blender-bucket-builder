@@ -142,6 +142,13 @@ class BuildReport:
         """Called from the monitor's tick.  Returns True when `result`
         changed (the panel needs a redraw)."""
         changed = False
+        target = (float(getattr(st, 'pack_max_density', 0.0)) / 100.0) or None
+        if self.result is not None and getattr(self.result, 'target', None) != target:
+            # the density target the dense layers are judged by (#64): no new measurement needed
+            self.result.target = target
+            self.pixels = plot.profile_pixels(self.result, selected=self.picked)
+            self.serial += 1
+            changed = True
         if self.future is not None:
             if not self.future.done():
                 return False
@@ -158,6 +165,7 @@ class BuildReport:
                 return True
             self.error = ''
             if kind == 'final':
+                res.target = target
                 self.result = res
                 self.result_sig = sig
                 self.incomplete = self.job_incomplete
@@ -365,8 +373,19 @@ def rows(rep):
         if st is not None:
             out.append(('Layer Mean', '%.1f %% \u00b1 %.1f' % (st['mean'] * 100.0, st['std'] * 100.0), ''))
             out.append(('Layer Range', '%.1f - %.1f %%' % (st['min'] * 100.0, st['max'] * 100.0), ''))
-            if st['n_dense']:
-                out.append(('Dense Layers', '%d over %.1f %%' % (st['n_dense'], st['dense'] * 100.0), 'warn'))
+            if st['n_dense'] and st['rule'] == 'target':
+                # over the density target: a warning (#64)
+                out.append(('Dense Layers', '%d over the %.1f %% target' % (st['n_dense'], st['dense'] * 100.0), 'warn'))
+            elif st['n_dense']:
+                # none over the target: the softer note, layers far above the mean
+                out.append(('Dense Layers', '%d over %.1f %% (mean + %.1f\u03c3)' % (st['n_dense'], st['dense'] * 100.0,
+                                                                              plot.OUTLIER), ''))
+            steps = plot.density_steps(rep)
+            if steps:
+                z0, z1, d0, d1 = max(steps, key=lambda t: abs(t[3] - t[2]))
+                out.append(('Sharp Density Change%s' % ('s' if len(steps) > 1 else ''),
+                            '%d, largest %.0f \u2192 %.0f %%, %.0f - %.0f mm' % (len(steps), d0 * 100.0, d1 * 100.0, z0, z1),
+                            'warn'))
             if st['n_sparse']:
                 out.append(('Sparse Layers', '%d under %.1f %%' % (st['n_sparse'], max(st['sparse'], 0.0) * 100.0), ''))
     flat = getattr(rep, 'flat', None)

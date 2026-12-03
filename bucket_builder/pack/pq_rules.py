@@ -29,6 +29,12 @@ RULES = (
     ('PQ-09', "Shallow Face", 'STAIR_DEG', 10.0, "degrees",
      "a large flat face tilted more than the capillary limit but less than this: stair-stepping, "
      "worse than the capillary defect; 10 degrees and more is fine", "the owner, 2026-11-19"),
+    ('PQ-15', "Sharp Density Change", 'STEP_CHANGE_PCT', 15.0, "% points",
+     "layer density changing by more than this within STEP_WINDOW_MM (up or down; the empty powder above "
+     "the build counts): a thermal shock. A taper of 20 % to 0 over about 7 mm passes, a stop at one "
+     "height does not", "the owner's rule, 2026-12-02; numbers proposed (Claude)"),
+    ('PQ-15', "Sharp Density Change", 'STEP_WINDOW_MM', 5.0, "mm",
+     "... the height over which the change is measured", "the owner (5 - 10 mm), 2026-12-02; 5 proposed"),
     ('PQ-05 - 09', "(all face rules)", 'MIN_AREA_MM2', 2500.0, "mm^2",
      "a flat face counts from this area (50 x 50 mm), in every rule", "Calvin, 2026-12-02"),
 )
@@ -41,6 +47,8 @@ NEAR_LOOSE_MM = _VALUES['NEAR_LOOSE_MM']
 CAPILLARY_DEG = _VALUES['CAPILLARY_DEG']
 STAIR_DEG = _VALUES['STAIR_DEG']
 MIN_AREA_MM2 = _VALUES['MIN_AREA_MM2']
+STEP_CHANGE = _VALUES['STEP_CHANGE_PCT'] / 100.0
+STEP_WINDOW_MM = _VALUES['STEP_WINDOW_MM']
 
 FACE_NEAR_MM = NEAR_TIGHT_MM            # the farthest any two faces (or a face and a wall) can count
 WALL_COS = math.cos(math.radians(PARALLEL_LOOSE_DEG))     # within this of parallel to a wall: may count

@@ -20,6 +20,12 @@ before 1.6.4 are in `AGENTS.md` ("Working notes: state") and the GitHub releases
   within 1° of parallel they count closer than 10 mm, at 5° only closer than 5 mm (linear between),
   beyond 5° not at all. The packer's wall goal now weighs distance the same way instead of counting
   faces parallel to a wall anywhere.
+* **Dense Layers warns about layers over the density target** (#64): the Build Report's warning and
+  the orange dots now mean "over Max Density". Only when no layer is over it, layers far above the mean
+  (+ 1.5 standard deviations) show as a softer note, saying which rule it is.
+* **Sharp Density Change** in the Build Report (#63, PQ-15): a warning when the layer density changes by
+  more than 15 points within 5 mm, up or down, the empty powder above the build included (an array of
+  cubes all ending at one height). A check only for now; the packer doesn't stagger tops yet.
 * **Default density limit 10 %** (was 12 %); Compare Layouts' Print Quality First at 10 %, Fewest Buckets
   at 20 %. A scene whose Max Density was never changed reads the new default; a value set by hand stays.
 
